@@ -532,8 +532,21 @@ def _paket_status(instanz, ausf, daten, op) -> None:
 
 
 def _rueckfrage(instanz, ausf, daten, op) -> None:
-    if any(b.get("frage_id") == daten["frage_id"] for b in ausf.bedarf):
+    # WB06 (TA-3): dieselbe offene Frage ist dieselbe; eine neue Frage unter einer bekannten
+    # Nummer (die Planung nummeriert je Runde neu) wird gezeigt -- vorher verwarf KI-PM sie
+    # still, und die Werkbank wartete.
+    if any(
+        b.get("typ") == "frage"
+        and b.get("frage_id") == daten["frage_id"]
+        and b.get("offen")
+        and b.get("text") == daten["text"]
+        for b in ausf.bedarf
+    ):
         return
+    for b in ausf.bedarf:
+        if b.get("typ") == "frage" and b.get("frage_id") == daten["frage_id"] and b.get("offen"):
+            b["offen"] = False
+            b["ersetzt_durch"] = daten["frage_id"]
     ausf.bedarf = [
         *ausf.bedarf,
         {
@@ -597,8 +610,13 @@ def ueberholte_freigaben_schliessen(ausf: WerkbankAusfuehrung) -> bool:
 
 
 def _freigabe_noetig(instanz, ausf, daten, op) -> None:
-    if any(b.get("freigabe_id") == daten["freigabe_id"] for b in ausf.bedarf):
+    bekannt = [b for b in ausf.bedarf if b.get("freigabe_id") == daten["freigabe_id"]]
+    if any(b.get("offen") for b in bekannt):
         return
+    # WB06 (TA-3, 28.11.2026): fragt die Werkbank mit einer bekannten, schon erledigten Nummer
+    # erneut (ihr Schritt scheiterte nach der Freigabe), ist die Bitte wieder offen -- vorher
+    # verwarf KI-PM sie still, zeigte „Fehler“ ohne Freigabe-Knopf, und die Werkbank wartete.
+    # Die alte Zeile bleibt als Verlauf.
     ausf.bedarf = [
         *ausf.bedarf,
         {
@@ -617,7 +635,11 @@ def _freigabe_noetig(instanz, ausf, daten, op) -> None:
         _paket(ausf, name, handlungsbedarf=True)
     _blockade(ausf, "wartet_freigabe")
     _verlauf(
-        instanz, ausf, Meldung.HINDERNIS, f"Freigabe nötig: {daten['grund']}", "Freigabe nötig"
+        instanz,
+        ausf,
+        Meldung.HINDERNIS,
+        f"Freigabe {'erneut ' if bekannt else ''}nötig: {daten['grund']}",
+        "Freigabe erneut nötig" if bekannt else "Freigabe nötig",
     )
 
 

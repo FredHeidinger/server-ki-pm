@@ -428,3 +428,56 @@ def test_fehler_eines_pakets_blockiert_nicht_solange_ein_anderes_laeuft(
     assert w_ausfuehrung.zustand == "laeuft"
     w_ausfuehrung.auftrag.refresh_from_db()
     assert w_ausfuehrung.auftrag.zustand == Auftrag.IN_ARBEIT
+
+
+# WB06 (TA-3, 28.11.2026): KI-PM zeigt die Knöpfe aus dem tatsächlich offenen Stand. Fragt die Werkbank
+# mit einer schon bekannten, aber erledigten Nummer erneut (nach einem Fehlversuch), ist die Bitte wieder
+# offen -- vorher verwarf KI-PM sie still, und Fred sah keinen Freigabe-Knopf.
+def test_erneute_bitte_mit_erledigter_nummer_ist_wieder_offen(client, w_ausfuehrung, w_instanz):
+    plan(client, w_ausfuehrung, w_instanz, pakete=("p1",))
+    bitte = {
+        "freigabe_id": "F-dcee5d51e860",
+        "art": "uebernahme",
+        "pakete": ["p1"],
+        "kandidaten": ["6d3d479acb50"],
+        "grund": "Klasse C",
+    }
+    ereignis(client, w_ausfuehrung, w_instanz, "freigabe_noetig", bitte)
+    for b in w_ausfuehrung.bedarf:  # Freds Freigabe wurde angewendet: die Bitte ist erledigt
+        b["offen"] = False
+    w_ausfuehrung.save(update_fields=["bedarf"])
+    ereignis(
+        client,
+        w_ausfuehrung,
+        w_instanz,
+        "fehler",
+        {"paket": "p1", "code": "SCHRITT_FEHLGESCHLAGEN", "text": "Übernahme abgelehnt"},
+    )
+    ereignis(client, w_ausfuehrung, w_instanz, "freigabe_noetig", {**bitte, "grund": "erneut"})
+    offen = [b for b in w_ausfuehrung.bedarf if b.get("typ") == "freigabe" and b.get("offen")]
+    assert [b["freigabe_id"] for b in offen] == ["F-dcee5d51e860"]
+    assert offen[0]["grund"] == "erneut"
+    assert w_ausfuehrung.zustand == "wartet_freigabe"
+
+
+def test_dieselbe_offene_bitte_zweimal_bleibt_eine(client, w_ausfuehrung, w_instanz):
+    bitte = {"freigabe_id": "u1", "art": "uebernahme", "pakete": ["p1"], "grund": "Integration"}
+    ereignis(client, w_ausfuehrung, w_instanz, "freigabe_noetig", bitte)
+    ereignis(client, w_ausfuehrung, w_instanz, "freigabe_noetig", bitte)
+    assert len([b for b in w_ausfuehrung.bedarf if b.get("typ") == "freigabe"]) == 1
+
+
+def test_neue_rueckfrage_unter_bekannter_nummer_wird_gezeigt(client, w_ausfuehrung, w_instanz):
+    frage = {"frage_id": "F-1", "paket": "root", "text": "Welche Spalten?"}
+    ereignis(client, w_ausfuehrung, w_instanz, "rueckfrage", frage)
+    ereignis(client, w_ausfuehrung, w_instanz, "rueckfrage", frage)  # dieselbe Frage: keine zweite
+    assert len(w_ausfuehrung.bedarf) == 1
+    for b in w_ausfuehrung.bedarf:  # beantwortet
+        b["offen"] = False
+    w_ausfuehrung.save(update_fields=["bedarf"])
+    ereignis(
+        client, w_ausfuehrung, w_instanz, "rueckfrage", {**frage, "text": "Welches Trennzeichen?"}
+    )
+    offen = [b for b in w_ausfuehrung.bedarf if b.get("typ") == "frage" and b.get("offen")]
+    assert [b["text"] for b in offen] == ["Welches Trennzeichen?"]
+    assert w_ausfuehrung.zustand == "wartet_antwort"
