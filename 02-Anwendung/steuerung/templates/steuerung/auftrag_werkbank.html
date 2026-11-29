@@ -84,8 +84,9 @@
 
   {% if w.integriert %}
   <h4>Integriert je Repository</h4>
-  <ul class="klein">{% for i in w.integriert %}<li><strong>{{ i.repo }}</strong>: Paket {{ i.paket }} @ <code>{{ i.commit|slice:":12" }}</code></li>{% endfor %}</ul>
-  <p class="gedaempft klein">Angabe der Werkbank. Ein Teilstand ist nie „Erledigt“: Fehlt ein Repository, bleibt der Auftrag offen.</p>
+  <ul class="klein">{% for i in w.integriert %}<li><strong>{{ i.repo }}</strong>: Paket {{ i.paket }} @ <code>{{ i.commit|slice:":12" }}</code> · übernommen · bei GitHub: <span class="status {{ i.github_klasse }}">{{ i.github }}</span></li>{% endfor %}</ul>
+  {% if w.veroeffentlichung.text %}<p class="klein">Stand bei GitHub: <span class="status {{ w.veroeffentlichung.klasse }}">{{ w.veroeffentlichung.text }}</span></p>{% endif %}
+  <p class="gedaempft klein">Übernommen meldet die Werkbank; veröffentlicht liest KI-PM bei GitHub (Standardzweig des Repositorys am Arbeitsort). Belegt ist der Auftrag erst, wenn alle Repositories veröffentlicht sind und der Abschluss gespeichert ist. Ein Teilstand ist nie „Erledigt“: Fehlt ein Repository, bleibt der Auftrag offen.</p>
   {% endif %}
 
   {% if w.kriterien_nachweis %}

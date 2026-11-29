@@ -164,6 +164,7 @@ def test_github_transport_hat_keine_schreibende_methode():
         "tags",
         "bereitstellungen",
         "bereitstellung_zustand",
+        "enthaelt",  # G4 (Konzept 08 der Werkbank): nur GET auf compare
     }
     assert not hasattr(github, "GitHubApp") and not hasattr(github, "app_jwt")
 

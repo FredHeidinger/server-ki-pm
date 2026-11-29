@@ -26,6 +26,8 @@ class Attrappe:
             }
         ]
         self.zustaende = {1: "success"}
+        # G4: Commits, die der Standardzweig je Repository enthält
+        self.enthalten = {}
         self.lesezugriffe = []
 
     def konto(self):
@@ -54,6 +56,11 @@ class Attrappe:
     def bereitstellungen(self, name):
         self._pruefe("bereitstellungen")
         return [dict(b) for b in self.bereitstellungs_liste]
+
+    def enthaelt(self, name, zweig, commit):
+        self.lesezugriffe.append(f"{name}@{zweig}:{commit[:7]}")
+        self._pruefe("enthaelt")
+        return commit in self.enthalten.get(name, set())
 
     def bereitstellung_zustand(self, name, kennung):
         return self.zustaende.get(kennung, "")

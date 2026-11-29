@@ -532,6 +532,13 @@ def test_transport_liest_alles_nur_mit_get(server):
     assert gh.bereitstellungen("fred/nexus")[0]["umgebung"] == "Produktion"
     assert gh.bereitstellung_zustand("fred/nexus", 11) == "success"
     assert gh.bereitstellung_zustand("fred/nexus", 99) == ""
+    # G4 (Konzept 08 der Werkbank): enthält der Standardzweig den Commit?
+    assert gh.enthaelt("fred/nexus", "main", "c" * 40) and gh.enthaelt(
+        "fred/nexus", "main", "b" * 40
+    )
+    assert not gh.enthaelt("fred/nexus", "main", "e" * 40)
+    with pytest.raises(GitHubFehler):
+        gh.enthaelt("fred/nexus", "main", "kein-commit")
     assert {a["methode"] for a in server.anfragen} == {"GET"}
     assert all(a["schluessel"] == nachbild.GUELTIG for a in server.anfragen)
     assert not any(nachbild.GUELTIG in a["pfad"] for a in server.anfragen)
@@ -560,6 +567,7 @@ def test_transport_hat_keine_schreibende_methode():
         "tags",
         "bereitstellungen",
         "bereitstellung_zustand",
+        "enthaelt",  # G4: nur GET auf compare
     }
 
 

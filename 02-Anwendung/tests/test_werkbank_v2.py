@@ -659,3 +659,99 @@ def test_operationsabfrage_antwortet_in_beiden_fassungen(client, akteur, inst, p
         daten = antwort.json()
         assert daten["vertrag"] == kopf and daten["status"] == "gespeichert"
         assert daten["ausgang"]["antwort"]["vertrag"] == V2
+
+
+# --- G4 (Konzept 08 der Werkbank): übernommen, veröffentlicht, belegt -------------------------
+
+
+@pytest.fixture
+def gh_lesen(akteur):
+    from django.core.cache import cache
+
+    from steuerung import abgleich, github
+    from tests.github_attrappe import Attrappe
+
+    attrappe = Attrappe()
+    github.adapter_setzen(attrappe)
+    cache.clear()
+    abgleich.github_verbinden(akteur, "github" + "_pat_" + "A1b2C3d4" * 8)
+    yield attrappe
+    github.adapter_setzen(None)
+    cache.clear()
+
+
+def _mit_github(pb, name):
+    pb.arbeitsort.repository = f"https://github.com/{name}"
+    pb.arbeitsort.save()
+
+
+def _integriert(client, inst, ausf, ra, rb):
+    plan(client, inst, ausf, [
+        {"paket": "pa", "titel": "A", "zustand": "offen", "repo_id": ra},
+        {"paket": "pb", "titel": "B", "zustand": "offen", "repo_id": rb},
+    ])  # fmt: skip
+    for paket, repo, commit in (("pa", ra, COMMIT_A), ("pb", rb, COMMIT_B)):
+        n = ereignis(ausf, inst, "paket_status", {"paket": paket, "zustand": "erledigt",
+                                                  "integration": {"repo_id": repo,
+                                                                  "commit": commit}})  # fmt: skip
+        assert post(client, inst, "ereignisse/", n).status_code == 200
+
+
+def test_g4_halb_veroeffentlicht_ist_sichtbar_und_nicht_belegt(
+    client, owner_client, akteur, inst, projekt, pb_a, pb_b, gh_lesen
+):
+    _mit_github(pb_a, "fred/test")
+    _mit_github(pb_b, "fred/zweites")
+    a, ausf, _ = uebernommen(client, akteur, inst, projekt, pb_a, verbund=[pb_b])
+    _integriert(client, inst, ausf, f"repo-{pb_a.pk}", f"repo-{pb_b.pk}")
+    gh_lesen.enthalten = {"fred/zweites": {COMMIT_B}}
+    seite = owner_client.get(reverse("auftrag_detail", args=[a.pk])).content.decode()
+    assert "teilweise veröffentlicht: 1 von 2, nicht belegt" in seite
+    assert seite.count(">veröffentlicht<") == 1 and ">nicht veröffentlicht<" in seite
+    assert "fred/test@main:aaaaaaa" in gh_lesen.lesezugriffe
+
+
+def test_g4_ohne_github_und_bei_stoerung_unbekannt_nie_veroeffentlicht(
+    client, owner_client, akteur, inst, projekt, pb_a, pb_b, gh_lesen
+):
+    from steuerung.github import GitHubFehler
+
+    _mit_github(pb_a, "fred/test")
+    pb_b.arbeitsort.repository = ""  # kein GitHub-Repository am Arbeitsort
+    pb_b.arbeitsort.save()
+    a, ausf, _ = uebernommen(client, akteur, inst, projekt, pb_a, verbund=[pb_b])
+    _integriert(client, inst, ausf, f"repo-{pb_a.pk}", f"repo-{pb_b.pk}")
+    gh_lesen.fehler["enthaelt"] = GitHubFehler(0, "GitHub nicht erreichbar: TimeoutError")
+    seite = owner_client.get(reverse("auftrag_detail", args=[a.pk])).content.decode()
+    assert "kein GitHub-Repository am Arbeitsort" in seite and "nicht erreichbar" in seite
+    assert "unbekannt: 0 von 2 sicher veröffentlicht" in seite and ">veröffentlicht<" not in seite
+
+
+def test_g4_alles_veroeffentlicht_wird_mit_abschluss_belegt(
+    client, akteur, inst, projekt, pb_a, pb_b, gh_lesen
+):
+    from steuerung import abgleich
+
+    _mit_github(pb_a, "fred/test")
+    _mit_github(pb_b, "fred/zweites")
+    a, ausf, antwort = uebernommen(client, akteur, inst, projekt, pb_a, verbund=[pb_b])
+    ra, rb = f"repo-{pb_a.pk}", f"repo-{pb_b.pk}"
+    _integriert(client, inst, ausf, ra, rb)
+    gh_lesen.enthalten = {"fred/test": {COMMIT_A}, "fred/zweites": {COMMIT_B}}
+    zeilen = [{"repo_id": ra, "commit": COMMIT_A}, {"repo_id": rb, "commit": COMMIT_B}]
+    ausf.refresh_from_db()
+    assert abgleich.veroeffentlichung_anzeige(ausf, [dict(z) for z in zeilen])["text"].startswith(
+        "veröffentlicht, der Abschluss"
+    )
+    ids = [k["id"] for k in antwort["snapshot"]["abnahmekriterien"]]
+    gut = _bericht(ids, [{"paket": "pa", "commit": COMMIT_A, "repo_id": ra},
+                         {"paket": "pb", "commit": COMMIT_B, "repo_id": rb}])  # fmt: skip
+    assert (
+        post(
+            client, inst, "ereignisse/", ereignis(ausf, inst, "abschluss_bericht", gut)
+        ).status_code
+        == 200
+    )
+    ausf.refresh_from_db()
+    belegt = abgleich.veroeffentlichung_anzeige(ausf, [dict(z) for z in zeilen])
+    assert belegt["belegt"] and belegt["text"].startswith("belegt")

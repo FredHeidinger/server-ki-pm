@@ -2,7 +2,7 @@
 Zugangsdaten.
 
 ``GitHubLesen`` arbeitet mit Freds Lese-Schlüssel und kennt nur GET: Konto, Repositorys, Releases,
-Tags und Bereitstellungen. Der Schlüssel steht nur im Kopf der Anfrage, nie in Adresse, Meldung
+Tags, Bereitstellungen und ob ein Zweig einen Commit enthält. Der Schlüssel steht nur im Kopf der Anfrage, nie in Adresse, Meldung
 oder Log; bei einer Umleitung auf einen anderen Host geht er nicht mit. Fehler kommen als
 ``GitHubFehler`` mit Status.
 
@@ -24,6 +24,7 @@ from django.conf import settings
 API_VERSION = "2022-11-28"
 GESAMT_SEKUNDEN = 20  # je Abruf; der Serverprozess bricht eine Anfrage nach 60 s ab
 REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 _test_adapter = None
 
 
@@ -201,6 +202,20 @@ class GitHubLesen:
             for d in self._liste(f"{self._repo_pfad(name)}/deployments")
             if isinstance(d.get("id"), int)
         ]
+
+    def enthaelt(self, name: str, zweig: str, commit: str) -> bool:
+        """Ob ``zweig`` bei GitHub ``commit`` enthält (Vergleich ``commit...zweig``: gleich oder
+        voraus). Ein Commit, den GitHub nicht kennt, ist nicht enthalten."""
+        if not COMMIT.fullmatch(commit or ""):
+            raise GitHubFehler(404, "Kein gültiger Commit.")
+        pfad = f"{self._repo_pfad(name)}/compare/{commit}...{urllib.parse.quote(zweig, safe='')}"
+        try:
+            daten, _ = self._objekt(pfad)
+        except GitHubFehler as fehler:
+            if fehler.status == 404:
+                return False
+            raise
+        return daten.get("status") in ("identical", "ahead")
 
     def bereitstellung_zustand(self, name: str, kennung: int) -> str:
         """Jüngster Zustand einer Bereitstellung; leer, wenn GitHub keinen kennt."""

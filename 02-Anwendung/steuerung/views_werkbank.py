@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import dienst, werkbank, werkbank_aktionen, werkbank_lauf
+from . import abgleich, dienst, werkbank, werkbank_aktionen, werkbank_lauf
 from .models import (
     AUSFUEHRUNG_AKTIV,
     Auftrag,
@@ -305,6 +305,7 @@ def _ausfuehrung_daten(ausf: WerkbankAusfuehrung) -> dict:
             "paket": p["paket"],
             "repo": repo_namen.get(p["integration"]["repo_id"], p["integration"]["repo_id"]),
             "commit": p["integration"]["commit"],
+            "repo_id": p["integration"]["repo_id"],
         }
         for p in ausf.pakete
         if p.get("integration")
@@ -330,6 +331,7 @@ def _ausfuehrung_daten(ausf: WerkbankAusfuehrung) -> dict:
         "letzter_kontakt": instanz.letzter_kontakt,
         "abschluss": abschluss,
         "integriert": integriert,
+        "veroeffentlichung": abgleich.veroeffentlichung_anzeige(ausf, integriert),
         "repo_namen": repo_namen,
         "kriterien_nachweis": teil_abschluss.kriterien_nachweis(ausf),
         "halt_grund": grund_halt,

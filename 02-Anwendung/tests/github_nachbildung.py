@@ -156,6 +156,13 @@ class _Anfrage(BaseHTTPRequestHandler):
                     for n, z in repo.get("tags", {}).items()
                 ],
             )
+        if len(rest) == 2 and rest[0] == "compare":
+            # G4: nur der Vergleich gegen main; ``c`` steht auf main, ``b`` liegt davor, der Rest fehlt
+            basis, _, kopf = rest[1].partition("...")
+            stand = {_commit("c"): "identical", _commit("b"): "ahead"}.get(basis)
+            if kopf != "main" or stand is None:
+                return self._antwort(404, {"message": "Not Found"})
+            return self._antwort(200, {"status": stand})
         if rest == ["deployments"]:
             return self._antwort(200, repo.get("bereitstellungen", []))
         if len(rest) == 3 and rest[0] == "deployments" and rest[2] == "statuses":

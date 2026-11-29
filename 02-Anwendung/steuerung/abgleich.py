@@ -13,6 +13,7 @@ import time
 from datetime import timedelta
 
 from cryptography.fernet import Fernet, InvalidToken
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -33,6 +34,8 @@ from .models import (
     Projekt,
     RepoVerbindung,
     VersionStand,
+    WerkbankAusfuehrung,
+    WerkbankProjektbindung,
 )
 
 VERSION_ALTER = timedelta(minutes=10)
@@ -42,6 +45,10 @@ UMGEBUNGEN_HOECHSTENS = 10
 UMGEBUNGEN_IN_ZEILE = 4
 PRODUKTIONSNAMEN = {"produktion", "production", "prod", "live", "betrieb"}
 SCHLUESSEL_FORM = re.compile(r"[\x21-\x7e]{1,1000}")
+#: G4 (Konzept 08 der Werkbank, E-330): wie lange ein gelesener Stand gilt. „Enthalten“ bleibt länger,
+#: weil die Werkbank nur vorwärts veröffentlicht.
+STAND_ALTER = 300
+ENTHALTEN_ALTER = 24 * 3600
 
 
 # --- Lese-Schlüssel --------------------------------------------------------------------------
@@ -599,4 +606,97 @@ def version_anzeige(projekt: Projekt) -> dict:
         "gelesen_am": stand.gelesen_am if stand else None,
         "verbunden": zugang is not None,
         "repository": verbindung.name if verbindung else "",
+    }
+
+
+# --- Übernommen, veröffentlicht, belegt (G4, Konzept 08 der Werkbank) -------------------------
+
+
+def _repo_je_kennung(ausf: WerkbankAusfuehrung) -> dict[str, str]:
+    """GitHub-Name (klein) je ``repo_id`` des Zielverbunds, aus dem Repository des Arbeitsorts."""
+    ids = {m["repo_id"]: m["projektbindung_id"] for m in ausf.snapshot.get("zielverbund", [])}
+    bindungen = WerkbankProjektbindung.objects.select_related("arbeitsort").filter(
+        pk__in=[*ids.values(), ausf.projektbindung_id]
+    )
+    adresse = {b.pk: (b.arbeitsort.repository if b.arbeitsort else "") for b in bindungen}
+    namen = {kennung: repo_name_aus_adresse(adresse.get(pb, "")) for kennung, pb in ids.items()}
+    namen[""] = repo_name_aus_adresse(adresse.get(ausf.projektbindung_id, ""))
+    return namen
+
+
+def _gelesen(gh, name: str, commit: str) -> bool:
+    """Ob der Standardzweig bei GitHub den Commit enthält; kurz gemerkt, ohne Ereignis."""
+    schluessel = f"kipm-veroeffentlicht:{name}:{commit}"
+    gemerkt = cache.get(schluessel)
+    if gemerkt is not None:
+        return gemerkt
+    zweig = gh.repository(name)["standardbranch"]
+    wert = gh.enthaelt(name, zweig, commit)
+    cache.set(schluessel, wert, ENTHALTEN_ALTER if wert else STAND_ALTER)
+    return wert
+
+
+def veroeffentlichung_anzeige(ausf: WerkbankAusfuehrung, integriert: list[dict]) -> dict:
+    """Je integriertem Commit, ob er bei GitHub auf dem Standardzweig steht, und ob der Auftrag
+    damit belegt ist (alle veröffentlicht und Abschluss gespeichert). Ergänzt jede Zeile von
+    ``integriert`` um ``github`` (Wort) und ``github_klasse``. Nur GET, wenige Sekunden je Seite,
+    Schluss nach dem ersten Netzfehler; was nicht gelesen wurde, heißt „unbekannt“."""
+    zugang = GitHubZugang.objects.first()
+    namen = _repo_je_kennung(ausf)
+    gh, grund, ende = None, "", time.monotonic() + ANZEIGE_SEKUNDEN
+    if zugang is None:
+        grund = "GitHub ist nicht verbunden."
+    elif zugang.abgelehnt:
+        grund = zugang.fehler or "Der GitHub-Schlüssel wurde abgelehnt."
+    else:
+        try:
+            gh = _lesezugang(zugang)
+        except github.GitHubFehler as fehler:
+            grund = fehlerzeile(fehler)
+    for zeile in integriert:
+        kennung = zeile.get("repo_id") or ""
+        name = namen[kennung] if kennung in namen else namen[""]  # Fassung 1: ohne Zielverbund
+        zeile["github_repo"] = name
+        if not name:
+            zeile["github"], zeile["github_klasse"] = (
+                "unbekannt: kein GitHub-Repository am Arbeitsort",
+                "warn",
+            )
+            continue
+        if gh is None or time.monotonic() > ende:
+            zeile["github"], zeile["github_klasse"] = (
+                f"unbekannt: {grund or 'später erneut lesen'}",
+                "warn",
+            )
+            continue
+        try:
+            drin = _gelesen(gh, name, zeile["commit"])
+        except github.GitHubFehler as fehler:
+            grund = fehlerzeile(fehler, name)
+            zeile["github"], zeile["github_klasse"] = f"unbekannt: {grund}", "warn"
+            if fehler.status in (0, 401):
+                gh = None  # Störung oder abgelehnter Schlüssel gilt für alle weiteren Zeilen
+            continue
+        zeile["github"] = "veröffentlicht" if drin else "nicht veröffentlicht"
+        zeile["github_klasse"] = "ok" if drin else "warn"
+    gesamt = len(integriert)
+    drin = sum(1 for z in integriert if z.get("github") == "veröffentlicht")
+    offen = sum(1 for z in integriert if str(z.get("github", "")).startswith("unbekannt"))
+    abgeschlossen = ausf.zustand in ("abschluss_gemeldet", "abgeschlossen")
+    if not gesamt:
+        text, klasse = "", ""
+    elif drin == gesamt and abgeschlossen:
+        text, klasse = "belegt: alles veröffentlicht, Abschluss gespeichert", "ok"
+    elif drin == gesamt:
+        text, klasse = "veröffentlicht, der Abschluss der Werkbank steht noch aus", "warn"
+    elif offen:
+        text, klasse = f"unbekannt: {drin} von {gesamt} sicher veröffentlicht", "warn"
+    elif drin:
+        text, klasse = f"teilweise veröffentlicht: {drin} von {gesamt}, nicht belegt", "bad"
+    else:
+        text, klasse = "übernommen, noch nicht veröffentlicht", "warn"
+    return {
+        "text": text,
+        "klasse": klasse,
+        "belegt": bool(gesamt) and drin == gesamt and abgeschlossen,
     }
