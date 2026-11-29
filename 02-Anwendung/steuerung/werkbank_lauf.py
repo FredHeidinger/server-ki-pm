@@ -917,7 +917,10 @@ def abweichungen(ausf: WerkbankAusfuehrung, jetzt: datetime | None = None) -> li
     Meldung der Werkbank) nicht zusammenpassen, je ein Satz mit Grund. Ändert nichts."""
     jetzt = jetzt or timezone.now()
     auftrag = ausf.auftrag
-    aktiv = ausf.zustand in AUSFUEHRUNG_AKTIV
+    # TA-4 (29.11.2026): „abschluss_gemeldet“ ist der Endzustand des Vertrags (angenommener
+    # Abschluss) -- wie in `ohne_fortschritt` kein laufender Stand; sonst meldete jede
+    # erfolgreich beendete Ausführung zwei Abweichungen
+    aktiv = ausf.zustand in AUSFUEHRUNG_AKTIV and ausf.zustand != "abschluss_gemeldet"
     gruende = []
     if aktiv and auftrag.ist_endzustand:
         gruende.append(

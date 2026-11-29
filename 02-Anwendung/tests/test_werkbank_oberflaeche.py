@@ -615,6 +615,25 @@ def test_ersetzte_schrittnamen_im_plan_zaehlen_nicht_als_pakete(
     assert plan.count("ersetzt") >= 2 and plan.count("läuft") == 1
 
 
+def test_ersetzte_altnamen_ohne_verweis_zaehlen_nicht_mit(
+    client, owner_client, w_ausfuehrung, w_instanz
+):
+    # TA-4: die Werkbank meldet Altnamen als „ersetzt“, ohne dass ein Paket sie im Feld
+    # ``ersetzt`` nennt; sie stehen im Bauplan, der Zähler lässt sie aus.
+    ereignis(
+        client, w_ausfuehrung, w_instanz, "plan_bestaetigt",
+        {"planfassung": "e" * 64, "pakete": [
+            {"paket": "belegnummer", "titel": "Belegnummer", "zustand": "erledigt"},
+            {"paket": "buchung", "titel": "Buchung", "zustand": "erledigt"},
+            {"paket": "alt-eins", "titel": "Altname", "zustand": "ersetzt"},
+            {"paket": "alt-zwei", "titel": "Altname", "zustand": "zerlegt"},
+        ]},
+    )  # fmt: skip
+    html = seite(owner_client, "auftrag_detail", auftrag_id=w_ausfuehrung.auftrag_id)
+    assert "2 von 2 Paketen erledigt" in html
+    assert "alt-eins" in _bauplan(html)
+
+
 def test_grund_eines_halts_bleibt_am_auftrag_sichtbar(
     client, owner_client, akteur, w_ausfuehrung, w_instanz
 ):

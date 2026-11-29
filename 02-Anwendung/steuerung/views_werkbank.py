@@ -27,6 +27,9 @@ from .models import (
     WerkbankZuweisung,
 )
 
+#: Paketstände ohne eigene Arbeit: sie zählen in „n von m Paketen erledigt“ nicht mit (TA-4).
+OHNE_ZAEHLUNG = ("ersetzt", "zerlegt")
+
 ZUSTAND_TEXT = {
     "plant": "plant",
     "laeuft": "läuft",
@@ -323,6 +326,9 @@ def _ausfuehrung_daten(ausf: WerkbankAusfuehrung) -> dict:
         "zustand_text": ZUSTAND_TEXT.get(ausf.zustand, ausf.zustand),
         "pakete": pakete,
         "pakete_erledigt": sum(1 for p in pakete if p["stand"] == "erledigt"),
+        # TA-4: ein ersetzter oder zerlegter Altname ist keine eigene Arbeit; er bleibt im Bauplan
+        # sichtbar, zählt aber nicht mit, sonst wird „n von m“ nie voll.
+        "pakete_zaehlen": sum(1 for p in pakete if p["stand"] not in OHNE_ZAEHLUNG),
         "schritte_gesamt": autorisiert.count(),
         "bedarf": bedarf,
         "letzter_fehler": letzter_fehler,

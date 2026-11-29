@@ -216,6 +216,20 @@ def test_keine_abweichung_im_normalfall(w_ausfuehrung):
     assert werkbank_lauf.abweichungen(w_ausfuehrung) == []
 
 
+def test_ein_angenommener_abschluss_bei_erledigtem_auftrag_ist_keine_abweichung(w_ausfuehrung):
+    """TA-4 (29.11.2026, Freds Bildschirmfoto): KI-PM nahm den Abschlussbericht an, der Auftrag ist Erledigt, die
+    Ausführung steht auf „abschluss_gemeldet“ -- dem Endzustand des Vertrags (`werkbank._vertragszustand`: „abgeschlossen“
+    und „beendet“ heißen dort so). Die Seite zeigte zwei Abweichungen „führt die Ausführung aber noch als aktiv“, als hinge
+    etwas. Erwartung: kein Widerspruch; eine laufende Ausführung bei erledigtem Auftrag bleibt eine Abweichung."""
+    WerkbankAusfuehrung.objects.filter(pk=w_ausfuehrung.pk).update(zustand="abschluss_gemeldet")
+    Auftrag.objects.filter(pk=w_ausfuehrung.auftrag_id).update(zustand=Auftrag.ERLEDIGT)
+    w_ausfuehrung.refresh_from_db()
+    assert werkbank_lauf.abweichungen(w_ausfuehrung) == []
+    WerkbankAusfuehrung.objects.filter(pk=w_ausfuehrung.pk).update(zustand="laeuft")
+    w_ausfuehrung.refresh_from_db()
+    assert any("noch als aktiv" in g for g in werkbank_lauf.abweichungen(w_ausfuehrung))
+
+
 # --- Altbestand verdichten (Freds Entscheidung 15.11.2026: „A, verdichten“) ------------------
 
 
