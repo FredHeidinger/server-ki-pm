@@ -1790,6 +1790,8 @@ class Stufenregel(models.Model):
 
     projekt = models.ForeignKey(Projekt, on_delete=models.PROTECT, related_name="stufenregeln")
     zugang = models.ForeignKey(ChatBindung, on_delete=models.PROTECT, related_name="+")
+    # KIPM-40 (F2): Aufträge ohne fred_sagte anlegen und planen; freigeben nur mit Stufe A.
+    anlegen = models.BooleanField(default=False)
     stufe_a = models.BooleanField(default=False)
     stufe_b = models.BooleanField(default=False)
     masterspec_bezeichnung = models.CharField(max_length=200, blank=True)

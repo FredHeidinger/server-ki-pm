@@ -393,12 +393,19 @@ def listen_zusammenfuehren(post, *felder: str):
 
 
 class StufenregelForm(forms.Form):
-    """Stufenregel für die Planung (KIPM-31); nur Fred speichert sie."""
+    """Automatik-Recht (Stufenregel, KIPM-31/KIPM-40); nur Fred speichert es."""
 
     zugang = NamensAuswahl(
-        label="Welcher Zugang plant",
+        label="Programm (Zugang)",
         queryset=ChatBindung.objects.none(),
-        help_text="PC-Zugang der Planung, z. B. ChatGPT Desktop (Codex).",
+        help_text="„Claude Desktop“ gilt für alle Claude-Sitzungen auf diesem PC, "
+        "„ChatGPT Desktop (Codex)“ für Codex.",
+    )
+    anlegen = forms.BooleanField(
+        label="Aufträge anlegen und planen, ohne dich vorher zu fragen",
+        required=False,
+        help_text="Ändern nur bei Entwürfen, nie bei laufenden oder freigegebenen Aufträgen; "
+        "freigeben nur mit Stufe A.",
     )
     stufe_a = forms.BooleanField(
         label="Stufe A: fertig geplante Aufträge freigeben und Lieferkanten nachtragen",

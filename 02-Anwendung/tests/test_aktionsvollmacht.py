@@ -391,25 +391,22 @@ def test_ausfuehrender_zugang_muss_planen_duerfen(akteur, projekt, pc, bindung):
         )
 
 
-def test_oberflaeche_erteilen_und_widerrufen(owner_client, projekt, pc):
-    url = reverse("vollmacht_erteilen", kwargs={"kennung": projekt.kennung})
-    r = owner_client.post(
-        url,
-        {
-            "aktion": "wiederaufnahme",
-            "ausfuehrende_bindung": pc.pk,
-            "bearbeiter_bindung": pc.pk,
-            "meldungsarten": ["FEHLER"],
-            "gueltig_bis": (timezone.localdate() + timedelta(days=7)).isoformat(),
-            "entscheidung": "",
-            "auftrag": "",
-        },
-        follow=True,
+def test_oberflaeche_zeigt_bestehende_vollmacht_und_widerruft(owner_client, akteur, projekt, pc):
+    """KIPM-40 (F2): Neue Vollmachten gibt es in der Oberfläche nicht mehr; eine bestehende steht
+    unter „Automatik-Rechte“ und lässt sich widerrufen."""
+    vm = auftragsaktionen.vollmacht_erteilen(
+        akteur,
+        projekt,
+        aktion="wiederaufnahme",
+        ausfuehrende_bindung=pc,
+        bearbeiter_bindung=pc,
+        meldungsarten=["FEHLER"],
+        gueltig_bis=timezone.now() + timedelta(days=7),
     )
-    vm = Aktionsvollmacht.objects.get()
-    html = r.content.decode()
-    assert vm.nummer in html and "Wiederaufnahme" in html and "Claude Desktop" in html
-    assert vm.erteilt_von.is_superuser
+    html = owner_client.get(
+        reverse("projekt_einstellungen", kwargs={"kennung": projekt.kennung})
+    ).content.decode()
+    assert vm.nummer in html and "Ältere Vollmachten" in html and "+ Vollmacht erteilen" not in html
     owner_client.post(
         reverse("vollmacht_widerrufen", kwargs={"kennung": projekt.kennung, "nummer": vm.pk})
     )

@@ -55,6 +55,9 @@ ANWEISUNGEN = (
     "kipm_planung_schliessen mit Grund und Verweis (aufnehmender Auftrag oder E-n), "
     "jeweils ohne fred_sagte; setze "
     "dort nie ein gespeichertes Zitat als fred_sagte ein. "
+    "Trägt die Stufenregel zusätzlich „Anlegen und planen“ (anlegen=true), legt die Planung "
+    "Aufträge mit kipm_auftrag_anlegen an und plant sie mit kipm_planen ohne fred_sagte; "
+    "freigeben=true dabei nur mit Stufe A. "
     "Faustregel: Was in diesem Chat heute fertig wird, machst du einfach (der Commit ist der "
     "Nachweis); nur Offenes, Größeres oder für einen anderen Chat schlägst du Fred für KI-PM vor. "
     "Ablauf eines Auftrags: Entwurf → Freigegeben → In Arbeit → Erledigt oder Blockiert "
@@ -1135,10 +1138,15 @@ _STUFENREGEL = frozenset(
 )
 
 
+# KIPM-40: fred_sagte oder ein gespeichertes Automatik-Recht „Anlegen und planen“ (api.py prüft).
+_FRED_ODER_RECHT = frozenset({"kipm_auftrag_anlegen", "kipm_planen"})
+
+
 def _werkzeug_eintrag(name: str, beschreibung: str, eigenschaften: dict, pflicht: list) -> dict:
     braucht_fred = name not in (
         _NUR_LESEN | _ARBEIT_AM_AUFTRAG | _FRAGE_AN_FRED | _W1_DELEGIERT | _VOLLMACHT | _STUFENREGEL
     )
+    fred_pflicht = braucht_fred and name not in _FRED_ODER_RECHT
     return {
         "name": name,
         "description": beschreibung,
@@ -1151,7 +1159,7 @@ def _werkzeug_eintrag(name: str, beschreibung: str, eigenschaften: dict, pflicht
                 **eigenschaften,
                 **({"fred_sagte": _FRED_SAGTE} if braucht_fred else {}),
             },
-            "required": [*pflicht, "fred_sagte"] if braucht_fred else pflicht,
+            "required": [*pflicht, "fred_sagte"] if fred_pflicht else pflicht,
         },
     }
 

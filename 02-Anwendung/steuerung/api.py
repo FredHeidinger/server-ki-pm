@@ -347,6 +347,65 @@ def _fred_bestaetigt(view):
     return innen
 
 
+def _fred_oder_planungsrecht(view):
+    """Wie ``_fred_bestaetigt``; fehlen Freds Worte, trägt ein gespeichertes Automatik-Recht
+    „Anlegen und planen“ des PC-Zugangs für dieses Projekt die Änderung (KIPM-40), Freigeben dabei
+    nur mit Stufe A. Ohne beides dieselbe Ablehnung wie bisher."""
+
+    @wraps(view)
+    def innen(request: HttpRequest, *args, **kwargs):
+        try:
+            daten = _json(request)
+            if _schon_beantwortet(request, daten):
+                # Wiederholung: der Wiederholungsschutz liefert die frühere Antwort (oder 409),
+                # ohne neue Wirkung; das Recht von damals muss nicht mehr gelten.
+                return view(request, *args, **kwargs)
+            worte = daten.get("fred_sagte")
+            if isinstance(worte, str) and worte.strip():
+                request.akteur = _fred_akteur(request.akteur, daten)
+            else:
+                request.akteur = _mit_planungsrecht(request, daten, kwargs.get("auftrag_id"))
+        except dienst.DienstFehler as fehler:
+            return _fehler(400, str(fehler))
+        return view(request, *args, **kwargs)
+
+    innen.fred_noetig = True
+    return innen
+
+
+def _schon_beantwortet(request: HttpRequest, daten: dict) -> bool:
+    kennung = str(daten.get("anfrage_kennung", "")).strip()
+    return (
+        bool(kennung)
+        and AnfrageKennung.objects.filter(
+            bindung=request.bindung, kennung=kennung, status__gt=0
+        ).exists()
+    )
+
+
+def _mit_planungsrecht(request: HttpRequest, daten: dict, auftrag_id):
+    """Ohne fred_sagte nur mit Recht „Anlegen und planen“: Planen nur bei Entwürfen (kein
+    Neuschnitt laufender oder freigegebener Aufträge), keine getrennten Lieferketten; Freigeben
+    (jeder wahre Wert, wie in der Wirkung) nur mit Stufe A. Sonst die bisherige Ablehnung."""
+    akteur = request.akteur
+    erlaubt = not daten.get("lieferketten_bestaetigt")
+    if auftrag_id is not None:
+        a = Auftrag.objects.select_related("projekt").filter(pk=auftrag_id).first()
+        projekt = a.projekt if a is not None else None
+        erlaubt = erlaubt and a is not None and a.zustand == Auftrag.ENTWURF
+    else:
+        projekt = request.projekt
+    try:
+        if not erlaubt:
+            raise dienst.KeinZugriff("Nur Fred.")
+        return stufenregeln.mit_planungsrecht(
+            akteur, projekt, freigeben=bool(daten.get("freigeben"))
+        )
+    except dienst.DienstFehler:
+        # Ohne Recht genau die bisherige Antwort: Fred fragen.
+        return _fred_akteur(akteur, daten)
+
+
 def _behandeln(fn):
     """DienstFehler in HTTP-Status übersetzen."""
 
@@ -580,7 +639,7 @@ def meine_auftraege(request: HttpRequest) -> JsonResponse:
 @csrf_exempt
 @require_POST
 @bindung_erforderlich
-@_fred_bestaetigt
+@_fred_oder_planungsrecht
 @_mit_wiederholungsschutz
 @_behandeln
 def auftrag_anlegen(request: HttpRequest, daten: dict) -> JsonResponse:
@@ -1263,7 +1322,7 @@ OHNE_PLANWIRKUNG = {
 @csrf_exempt
 @require_POST
 @bindung_erforderlich
-@_fred_bestaetigt
+@_fred_oder_planungsrecht
 @_mit_wiederholungsschutz
 @_behandeln
 def planen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonResponse:

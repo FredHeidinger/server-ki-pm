@@ -23,14 +23,12 @@ from .forms import (
     StufenregelForm,
     UnterlageLinkForm,
     UnterlageTextForm,
-    VollmachtForm,
 )
 from .models import (
     Aktionsvollmacht,
     Auftrag,
     ChatBindung,
     Entscheidung,
-    Lieferung,
     Meilenstein,
     Projekt,
     Stufenregel,
@@ -424,7 +422,7 @@ def einstellungen(request: HttpRequest, kennung: str) -> HttpResponse:
             vollmachten=projekt.vollmachten.select_related(
                 "ausfuehrende_bindung", "bearbeiter_bindung", "auftrag__projekt", "entscheidung"
             ),
-            vollmacht_form=VollmachtForm(prefix=None, projekt=projekt),
+            w1_erlaubnisse=werkbank_delegation_liste(projekt),
             stufenregeln=projekt.stufenregeln.select_related("zugang").order_by("-id"),
             stufenregel_form=StufenregelForm(prefix=None, projekt=projekt),
             jetzt=timezone_now(),
@@ -479,66 +477,21 @@ def meilenstein_bearbeiten(request: HttpRequest, kennung: str, pk: int) -> HttpR
     return redirect(reverse("projekt_detail", kwargs={"kennung": kennung}) + "#meilensteine")
 
 
-def _vollmacht_daten(form: VollmachtForm, projekt: Projekt, akteur) -> dict:
-    from datetime import datetime, time
+def werkbank_delegation_liste(projekt: Projekt) -> list:
+    """Bestehende W1-Erlaubnisse des Projekts für „Automatik-Rechte“ (KIPM-40: neue gibt es nicht
+    mehr; bestehende laufen aus und lassen sich widerrufen)."""
+    from .models import WerkbankChatDelegation
 
-    from django.utils import timezone
-
-    d = form.cleaned_data
-    auftrag = None
-    if d["auftrag"].strip():
-        auftrag = dienst.auftrag_holen(akteur, dienst.auftrag_id_aus_nummer(d["auftrag"]))
-    entscheidung = None
-    if d["entscheidung"].strip():
-        nr = d["entscheidung"].strip().upper().removeprefix("E-")
-        if not nr.isdigit():
-            raise dienst.DienstFehler("Bezug: z. B. E-213.")
-        entscheidung = akte.entscheidung_holen(akteur, projekt, int(nr))
-    lieferung = None
-    if d["lieferung"].strip():
-        nr = d["lieferung"].strip().upper().removeprefix("L-")
-        lieferung = (
-            Lieferung.objects.filter(pk=nr, auftrag__projekt=projekt).first()
-            if nr.isdigit()
-            else None
-        )
-        if lieferung is None:
-            raise dienst.DienstFehler(
-                f"Lieferung {d['lieferung']} gibt es in diesem Projekt nicht."
-            )
-    return {
-        "lieferung": lieferung,
-        "aktion": d["aktion"],
-        "ausfuehrende_bindung": d["ausfuehrende_bindung"],
-        "bearbeiter_bindung": d["bearbeiter_bindung"],
-        "meldungsarten": d["meldungsarten"],
-        "gueltig_bis": timezone.make_aware(datetime.combine(d["gueltig_bis"], time(23, 59))),
-        "auftrag": auftrag,
-        "entscheidung": entscheidung,
-    }
-
-
-@login_required
-@require_POST
-def vollmacht_erteilen(request: HttpRequest, kennung: str) -> HttpResponse:
-    projekt = _projekt(kennung)
-    akteur = _akteur(request)
-    form = VollmachtForm(request.POST, projekt=projekt)
-    if not form.is_valid():
-        messages.error(
-            request,
-            "Vollmacht nicht erteilt: "
-            + "; ".join(f"{form.fields[f].label}: {' '.join(e)}" for f, e in form.errors.items()),
-        )
-    else:
-        try:
-            vm = auftragsaktionen.vollmacht_erteilen(
-                akteur, projekt, **_vollmacht_daten(form, projekt, akteur)
-            )
-            messages.success(request, f"{vm.nummer} erteilt.")
-        except dienst.DienstFehler as fehler:
-            messages.error(request, f"Vollmacht nicht erteilt: {fehler}")
-    return redirect(reverse("projekt_einstellungen", kwargs={"kennung": kennung}) + "#vollmachten")
+    liste = []
+    for d in (
+        WerkbankChatDelegation.objects.filter(projekt=projekt)
+        .select_related("bindung")
+        .prefetch_related("fassungen")
+        .order_by("-id")
+    ):
+        d.stand = next((f for f in d.fassungen.all() if f.revision == d.revision), None)
+        liste.append(d)
+    return liste
 
 
 @login_required
@@ -568,7 +521,7 @@ def stufenregel_erteilen(request: HttpRequest, kennung: str) -> HttpResponse:
     if not form.is_valid():
         messages.error(
             request,
-            "Stufenregel nicht gespeichert: "
+            "Automatik-Recht nicht gespeichert: "
             + "; ".join(f"{form.fields[f].label}: {' '.join(e)}" for f, e in form.errors.items()),
         )
     else:
@@ -578,6 +531,7 @@ def stufenregel_erteilen(request: HttpRequest, kennung: str) -> HttpResponse:
                 _akteur(request),
                 projekt,
                 zugang=d["zugang"],
+                anlegen=d["anlegen"],
                 stufe_a=d["stufe_a"],
                 stufe_b=d["stufe_b"],
                 gueltig_bis=timezone.make_aware(datetime.combine(d["gueltig_bis"], time(23, 59))),
@@ -586,7 +540,7 @@ def stufenregel_erteilen(request: HttpRequest, kennung: str) -> HttpResponse:
             )
             messages.success(request, f"{regel.nummer} gespeichert.")
         except dienst.DienstFehler as fehler:
-            messages.error(request, f"Stufenregel nicht gespeichert: {fehler}")
+            messages.error(request, f"Automatik-Recht nicht gespeichert: {fehler}")
     return redirect(reverse("projekt_einstellungen", kwargs={"kennung": kennung}) + "#stufenregeln")
 
 

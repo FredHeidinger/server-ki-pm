@@ -97,10 +97,12 @@ def _normal_fuer_stufe_c(text: str) -> str:
 _SHA = re.compile(r"[0-9a-f]{64}")
 MINDESTLAENGE_FUNDSTELLE = 20
 KEINE_REGEL = (
-    "Für diesen Zugang gibt es in {projekt} keine gültige Stufenregel mit Stufe {stufe}; "
-    "frag Fred (fred_sagte) oder bitte ihn, die Stufenregel in den Projekteinstellungen zu "
-    "speichern. Es wurde nichts geändert."
+    "Für diesen Zugang gibt es in {projekt} kein gültiges Automatik-Recht (Stufenregel) mit "
+    "{stufe}; frag Fred (fred_sagte) oder bitte ihn, es in den Projekteinstellungen unter "
+    "„Automatik-Rechte“ zu speichern. Es wurde nichts geändert."
 )
+
+_STUFENNAME = {"A": "Stufe A", "B": "Stufe B", "P": "„Anlegen und planen“"}
 
 
 def _normal(text: str) -> str:
@@ -130,6 +132,7 @@ def erteilen(
     gueltig_bis,
     masterspec_bezeichnung: str = "",
     masterspec_sha256: str = "",
+    anlegen: bool = False,
 ) -> Stufenregel:
     """Speichert die Regel; eine ältere gültige Regel desselben Zugangs gilt danach nicht mehr."""
     _nur_fred(akteur, "Stufenregeln erteilen")
@@ -137,8 +140,8 @@ def erteilen(
         raise dienst.Konflikt("Das Projekt ist archiviert.")
     if zugang.art != ChatBindung.ART_PC or not dienst._chatbindung_im_projekt_gilt(zugang, projekt):
         raise dienst.DienstFehler("Die Stufenregel gilt nur für einen gültigen PC-Zugang.")
-    if not (stufe_a or stufe_b):
-        raise dienst.DienstFehler("Mindestens Stufe A oder Stufe B wählen.")
+    if not (anlegen or stufe_a or stufe_b):
+        raise dienst.DienstFehler("Mindestens „Anlegen und planen“, Stufe A oder Stufe B wählen.")
     jetzt = timezone.now()
     if not jetzt < gueltig_bis <= jetzt + timedelta(days=VOLLMACHT_HOECHSTENS_TAGE):
         raise dienst.DienstFehler(
@@ -163,6 +166,7 @@ def erteilen(
         regel = Stufenregel.objects.create(
             projekt=projekt,
             zugang=zugang,
+            anlegen=bool(anlegen),
             stufe_a=stufe_a,
             stufe_b=stufe_b,
             masterspec_bezeichnung=bezeichnung,
@@ -198,6 +202,8 @@ def widerrufen(akteur, regel: Stufenregel) -> None:
 
 def _stufen_text(regel: Stufenregel) -> str:
     teile = []
+    if regel.anlegen:
+        teile.append("Anlegen und planen")
     if regel.stufe_a:
         teile.append("Stufe A")
     if regel.stufe_b:
@@ -217,6 +223,7 @@ def regel_json(regel: Stufenregel) -> dict:
     return {
         "nummer": regel.nummer,
         "zugang": regel.zugang.name,
+        "anlegen": regel.anlegen,
         "stufe_a": regel.stufe_a,
         "stufe_b": regel.stufe_b,
         "masterspec": (
@@ -246,10 +253,29 @@ def _regel(akteur, projekt: Projekt, stufe: str) -> Stufenregel:
         else None
     )
     if regel is None or not dienst._chatbindung_im_projekt_gilt(bindung, projekt):
-        raise dienst.KeinZugriff(KEINE_REGEL.format(projekt=projekt.kennung, stufe=stufe))
-    if not (regel.stufe_a if stufe == "A" else regel.stufe_b):
-        raise dienst.KeinZugriff(KEINE_REGEL.format(projekt=projekt.kennung, stufe=stufe))
+        raise dienst.KeinZugriff(
+            KEINE_REGEL.format(projekt=projekt.kennung, stufe=_STUFENNAME[stufe])
+        )
+    erlaubt = {"A": regel.stufe_a, "B": regel.stufe_b, "P": regel.anlegen}[stufe]
+    if not erlaubt:
+        raise dienst.KeinZugriff(
+            KEINE_REGEL.format(projekt=projekt.kennung, stufe=_STUFENNAME[stufe])
+        )
     return regel
+
+
+def mit_planungsrecht(akteur, projekt: Projekt, *, freigeben: bool):
+    """KIPM-40: Anlegen und Planen ohne fred_sagte, wenn Fred dem PC-Zugang für dieses Projekt
+    das Automatik-Recht „Anlegen und planen“ gespeichert hat; Freigeben dabei nur mit Stufe A.
+    Der Verlauf nennt die Regel (``Akteur.regel``)."""
+    if projekt is None:
+        raise dienst.KeinZugriff("Für das Automatik-Recht fehlt das Projekt.")
+    regel = _regel(akteur, projekt, "P")
+    if freigeben and not regel.stufe_a:
+        raise dienst.KeinZugriff(
+            KEINE_REGEL.format(projekt=projekt.kennung, stufe=_STUFENNAME["A"])
+        )
+    return _mit_regel(akteur, regel)
 
 
 def _mit_regel(akteur, regel: Stufenregel):

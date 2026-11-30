@@ -104,15 +104,15 @@
 </section>
 
 <section id="stufenregeln" class="box" aria-labelledby="h-stufenregeln">
-  <h2 id="h-stufenregeln">Stufenregel für die Planung <span class="stufe optional">optional</span></h2>
-  <p class="gedaempft">Mit einer Stufenregel darf der planende Zugang Routinefälle ohne deine Worte erledigen. Stufe A: fertig geplante Aufträge freigeben und fehlende Lieferkanten nachtragen. Stufe B: technische Entscheidungen buchen, nur mit einer wörtlichen Fundstelle, die KI-PM gegen Stand und Hash prüft. Ziel, Kosten, Rechte, Cloud/Microsoft, Sicherheit, Daten, Neuschnitt und Löschung bleiben immer bei dir. Jede so gebuchte Entscheidung steht im Wissen mit „von Planung entschieden“ und lässt sich dort widerrufen. Ohne Stufenregel ändert sich nichts.</p>
+  <h2 id="h-stufenregeln">Automatik-Rechte <span class="stufe optional">optional</span></h2>
+  <p class="gedaempft">Hier legst du fest, was ein Programm (Claude oder Codex) in diesem Projekt ohne deine Worte im Chat tun darf. „Anlegen und planen“: Aufträge anlegen und planen. Stufe A: fertig geplante Aufträge freigeben, fehlende Lieferkanten nachtragen, überholte Entwürfe schließen. Stufe B: technische Entscheidungen buchen, nur mit einer wörtlichen Fundstelle, die KI-PM gegen Stand und Hash prüft, und blockierte Aufträge nach deiner Entscheidung fortsetzen. Ziel, Kosten, Rechte, Cloud/Microsoft, Sicherheit, Daten, Neuschnitt und Löschung bleiben immer bei dir. Ohne Automatik-Recht fragt das Programm dich vorher.</p>
   {% if stufenregeln %}
   <table class="klein">
-    <thead><tr><th scope="col">Regel</th><th scope="col" class="nur-mittel">Gültig bis</th><th scope="col">Stand</th></tr></thead>
+    <thead><tr><th scope="col">Recht</th><th scope="col" class="nur-mittel">Gültig bis</th><th scope="col">Stand</th></tr></thead>
     <tbody>
     {% for r in stufenregeln %}
       <tr>
-        <td class="umbruch">{{ r.nummer }} · {{ r.zugang.name }}<br><span class="gedaempft klein">Stufe {% if r.stufe_a %}A{% endif %}{% if r.stufe_a and r.stufe_b %} und {% endif %}{% if r.stufe_b %}B{% endif %}{% if r.masterspec_sha256 %} · MasterSpec {{ r.masterspec_bezeichnung }}{% endif %}</span></td>
+        <td class="umbruch">{{ r.nummer }} · {{ r.zugang.name }}<br><span class="gedaempft klein">{% if r.anlegen %}Anlegen und planen{% if r.stufe_a or r.stufe_b %} · {% endif %}{% endif %}{% if r.stufe_a or r.stufe_b %}Stufe {% if r.stufe_a %}A{% endif %}{% if r.stufe_a and r.stufe_b %} und {% endif %}{% if r.stufe_b %}B{% endif %}{% endif %}{% if r.masterspec_sha256 %} · MasterSpec {{ r.masterspec_bezeichnung }}{% endif %}</span></td>
         <td class="nur-mittel">{{ r.gueltig_bis|date:"d.m.Y H:i" }}</td>
         <td>{% if r.widerrufen_am %}<span class="status bad">widerrufen</span>{% elif r.gueltig_bis <= jetzt %}<span class="status warn">abgelaufen</span>{% else %}<span class="status gut">gültig</span>
           <form method="post" action="{% url 'stufenregel_widerrufen' kennung=projekt.kennung nummer=r.pk %}" class="inline">{% csrf_token %}<button type="submit" class="knopf zweit klein gefahr">Widerrufen</button></form>{% endif %}</td>
@@ -120,30 +120,26 @@
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p>Noch keine Stufenregel gespeichert.</p>{% endif %}
+  {% else %}<p>Noch kein Automatik-Recht gespeichert.</p>{% endif %}
   <details>
-    <summary class="knopf zweit">+ Stufenregel speichern</summary>
+    <summary class="knopf zweit">+ Automatik-Recht speichern</summary>
     <form method="post" action="{% url 'stufenregel_erteilen' kennung=projekt.kennung %}">
       {% csrf_token %}
       {% include "steuerung/formular_felder.html" with form=stufenregel_form %}
-      <button type="submit" class="knopf">Stufenregel speichern</button>
+      <button type="submit" class="knopf">Automatik-Recht speichern</button>
     </form>
   </details>
-</section>
-
-<section id="vollmachten" class="box" aria-labelledby="h-vollmachten">
-  <h2 id="h-vollmachten">Vollmachten für Auftragsaktionen <span class="stufe optional">optional</span></h2>
-  <p class="gedaempft">Mit einer Vollmacht darf ein Zugang einen klar geregelten technischen Fall ohne erneute Rückfrage ausführen: einen blockierten Auftrag beim bisherigen Bearbeiter fortsetzen, sobald eine belegte Korrektur (Lieferung) vorliegt. KI-PM prüft dabei jedes Mal Revision, Blockade, Bearbeiter, Nachweis und Ordnersperre. Eine Entscheidung im Wissen allein genügt dafür nicht.</p>
   {% if vollmachten %}
+  <h3 id="vollmachten">Ältere Vollmachten (laufen aus)</h3>
+  <p class="gedaempft klein">Neue Vollmachten gibt es nicht mehr; ihre Fälle deckt Stufe B ab.</p>
   <table class="klein">
-    <thead><tr><th scope="col">Vollmacht</th><th scope="col" class="nur-breit">Wer führt aus</th><th scope="col">Bearbeiter</th><th scope="col" class="nur-breit">Blockaden</th><th scope="col" class="nur-mittel">Gültig bis</th><th scope="col">Stand</th></tr></thead>
+    <thead><tr><th scope="col">Vollmacht</th><th scope="col" class="nur-breit">Wer führt aus</th><th scope="col">Bearbeiter</th><th scope="col" class="nur-mittel">Gültig bis</th><th scope="col">Stand</th></tr></thead>
     <tbody>
     {% for vm in vollmachten %}
       <tr>
-        <td>{{ vm.nummer }} · {{ vm.get_aktion_display }}{% if vm.entscheidung %}<br><span class="gedaempft klein">Bezug {{ vm.entscheidung.nummer }}</span>{% endif %}{% if vm.auftrag %}<br><span class="gedaempft klein">nur {{ vm.auftrag.nummer }}</span>{% endif %}{% if vm.lieferung_id %}<br><span class="gedaempft klein">nur mit L-{{ vm.lieferung_id }}</span>{% endif %}</td>
+        <td>{{ vm.nummer }} · {{ vm.get_aktion_display }}</td>
         <td class="nur-breit">{{ vm.ausfuehrende_bindung.name }}</td>
         <td>{{ vm.bearbeiter_bindung.name }}</td>
-        <td class="nur-breit">{{ vm.meldungsarten_text }}</td>
         <td class="nur-mittel">{{ vm.gueltig_bis|date:"d.m.Y H:i" }}</td>
         <td>{% if vm.widerrufen_am %}<span class="status bad">widerrufen</span>{% elif vm.gueltig_bis <= jetzt %}<span class="status warn">abgelaufen</span>{% else %}<span class="status gut">gültig</span>
           <form method="post" action="{% url 'vollmacht_widerrufen' kennung=projekt.kennung nummer=vm.pk %}" class="inline">{% csrf_token %}<button type="submit" class="knopf zweit klein gefahr">Widerrufen</button></form>{% endif %}</td>
@@ -151,15 +147,17 @@
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p>Noch keine Vollmacht erteilt.</p>{% endif %}
-  <details>
-    <summary class="knopf zweit">+ Vollmacht erteilen</summary>
-    <form method="post" action="{% url 'vollmacht_erteilen' kennung=projekt.kennung %}">
-      {% csrf_token %}
-      {% include "steuerung/formular_felder.html" with form=vollmacht_form %}
-      <button type="submit" class="knopf">Vollmacht erteilen</button>
-    </form>
-  </details>
+  {% endif %}
+  {% if w1_erlaubnisse %}
+  <h3 id="w1">Ältere W1-Erlaubnisse (laufen aus)</h3>
+  <p class="gedaempft klein">Neue W1-Erlaubnisse gibt es nicht mehr: An die Werkbank gehen Aufträge über „Automatisch zuweisen“ unter „Konto &amp; KI verbinden“, die Rechte stehen oben.</p>
+  <ul class="liste-schlicht">
+  {% for d in w1_erlaubnisse %}
+    <li>W1-{{ d.pk }} · {{ d.bindung.name }}{% if d.stand %} · gültig bis {{ d.stand.gueltig_bis|date:"d.m.Y H:i" }}{% endif %}
+      {% if d.widerrufen_am %}<span class="status bad">widerrufen</span>{% else %}<form method="post" action="{% url 'w1_widerrufen' delegation_id=d.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="revision" value="{{ d.revision }}"><button type="submit" class="knopf zweit klein gefahr">Widerrufen</button></form>{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% endif %}
 </section>
 
 <section id="archivieren" class="box" aria-labelledby="h-archivieren">

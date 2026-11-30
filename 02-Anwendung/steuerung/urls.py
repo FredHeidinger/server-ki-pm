@@ -58,11 +58,6 @@ urlpatterns = [
         name="planungsentscheid_widerrufen",
     ),
     path(
-        "projekt/<slug:kennung>/vollmachten/",
-        views_akte.vollmacht_erteilen,
-        name="vollmacht_erteilen",
-    ),
-    path(
         "projekt/<slug:kennung>/vollmachten/<int:nummer>/widerrufen/",
         views_akte.vollmacht_widerrufen,
         name="vollmacht_widerrufen",
@@ -156,7 +151,6 @@ urlpatterns = [
     ),
     # Verbindungen
     path("verbindungen/", views.verbindungen, name="verbindungen"),
-    path("verbindungen/w1/erteilen/", views_delegation.erteilen, name="w1_erteilen"),
     path(
         "verbindungen/w1/<int:delegation_id>/widerrufen/",
         views_delegation.widerrufen,

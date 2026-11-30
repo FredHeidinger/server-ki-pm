@@ -486,36 +486,14 @@ def test_mcp_w1_hat_eigene_kennung_und_erfindet_keine_fredworte(umfeld, client):
     assert Auftrag.objects.filter(chat_delegation=d).count() == 1
 
 
-def formular_daten(umfeld):
-    return {
-        "w1-projekt": umfeld[1].pk,
-        "w1-bindung": umfeld[2].pk,
-        "w1-ziele": [umfeld[3].pk],
-        "w1-standard_ziel": umfeld[3].pk,
-        "w1-aktionen": ["auftrag_anlegen", "zuweisen", "freigeben"],
-        "w1-waehrung": "USD",
-        "w1-geld": "5.000001",
-        "w1-minuten": "10",
-        "w1-aufrufe": "10",
-        "w1-gueltig_bis": timezone.localtime(timezone.now() + timedelta(days=1)).strftime(
-            "%Y-%m-%dT%H:%M"
-        ),
-    }
-
-
-def test_ownerformular_erteilt_und_widerruft_mit_genauem_budget_ohne_laufstart(
-    umfeld, owner_client
-):
-    from steuerung.models import WerkbankChatDelegation
-
-    r = owner_client.post("/verbindungen/w1/erteilen/", formular_daten(umfeld))
-    assert r.status_code == 302
-    d = WerkbankChatDelegation.objects.get(bindung=umfeld[2])
-    assert d.fassungen.get(revision=1).budget["geld_mikro"] == 5_000_001
+def test_bestehende_erlaubnis_bleibt_sichtbar_und_widerrufbar(umfeld, owner_client):
+    """KIPM-40 (F2): Neue W1-Erlaubnisse gibt es nicht mehr; eine bestehende steht unter
+    „Konto & KI verbinden“ und lässt sich widerrufen."""
+    d = erteilen(umfeld)
     seite = owner_client.get("/verbindungen/").content.decode()
-    assert "W1: Chat an die Werkbank delegieren" in seite
-    assert "Erlaubnis widerrufen" in seite
-    assert not Auftrag.objects.filter(chat_delegation=d).exists()
+    assert "Ältere W1-Erlaubnisse" in seite and "Erlaubnis widerrufen" in seite
+    assert "W1-Erlaubnis erteilen" not in seite
+    assert owner_client.post("/verbindungen/w1/erteilen/", {}).status_code == 404
     assert (
         owner_client.post(f"/verbindungen/w1/{d.pk}/widerrufen/", {"revision": 1}).status_code
         == 302
@@ -524,23 +502,15 @@ def test_ownerformular_erteilt_und_widerruft_mit_genauem_budget_ohne_laufstart(
     assert d.widerrufen_am is not None
 
 
-def test_fehlerhaftes_ownerformular_behaelt_eingaben_und_erteilt_keine_rechte(umfeld, owner_client):
-    daten = {**formular_daten(umfeld), "w1-geld": "-1"}
-    r = owner_client.post("/verbindungen/w1/erteilen/", daten)
-    assert r.status_code == 400
-    assert "W1-Erlaubnis erteilen" in r.content.decode()
-    assert not umfeld[2].werkbank_delegationen.exists()
-
-
-def test_erlaubnisverwaltung_verlangt_owner_session_und_csrf(umfeld, client, zweiter_mensch):
-    daten = formular_daten(umfeld)
+def test_widerruf_verlangt_owner_session_und_csrf(umfeld, client, zweiter_mensch):
+    d = erteilen(umfeld)
     client.force_login(zweiter_mensch)
-    assert client.post("/verbindungen/w1/erteilen/", daten).status_code == 403
-    assert "Begrenzte Erlaubnis speichern" not in client.get("/verbindungen/").content.decode()
+    assert client.post(f"/verbindungen/w1/{d.pk}/widerrufen/", {"revision": 1}).status_code == 403
     csrf = Client(enforce_csrf_checks=True)
     csrf.force_login(umfeld[0].benutzer)
-    assert csrf.post("/verbindungen/w1/erteilen/", daten).status_code == 403
-    assert not umfeld[2].werkbank_delegationen.exists()
+    assert csrf.post(f"/verbindungen/w1/{d.pk}/widerrufen/", {"revision": 1}).status_code == 403
+    d.refresh_from_db()
+    assert d.widerrufen_am is None
 
 
 def w1_aktion(umfeld, d, a, aktion, **extra):
