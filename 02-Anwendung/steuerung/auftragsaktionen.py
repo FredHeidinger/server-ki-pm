@@ -199,13 +199,21 @@ def _hinweise(v: Aktionsvorschlag, vorher: Auftrag, nachher: Auftrag) -> list[st
                 "weiter."
             )
         return hinweise
+    # KIPM-44: Weist die Freigabe den Auftrag einer Werkbank zu (auch automatisch, KIPM-38), holt
+    # ihn die Werkbank ab, kein Chat.
+    werkbank = nachher.ausfuehrungsweg == Auftrag.WEG_WERKBANK
+    wer = "die Werkbank" if werkbank else "ein Chat"
     if vorher.hat_bearbeiter:
         hinweise.append(
-            f"Die Übernahme von {vorher.bearbeiter_name} erlischt; ein Chat übernimmt Revision "
+            f"Die Übernahme von {vorher.bearbeiter_name} erlischt; {wer} übernimmt Revision "
             f"{nachher.revision_nr} neu."
         )
     if nachher.zustand == Auftrag.FREIGEGEBEN:
-        hinweise.append("Danach freigegeben: Ein Chat übernimmt ihn mit „weiter“.")
+        hinweise.append(
+            "Danach freigegeben: Die zugewiesene Werkbank holt ihn ab."
+            if werkbank
+            else "Danach freigegeben: Ein Chat übernimmt ihn mit „weiter“."
+        )
     elif nachher.zustand == Auftrag.ENTWURF:
         hinweise.append("Danach Entwurf: Er braucht noch eine Freigabe.")
     return hinweise

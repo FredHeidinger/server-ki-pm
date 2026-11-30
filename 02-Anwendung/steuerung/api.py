@@ -400,6 +400,8 @@ def _auftrag_json(auftrag: Auftrag, mit_details: bool = False, *, alle_halter=Fa
         "nur_mensch": auftragsregeln.menschenschritt(auftrag, rev),
         "uebernehmbar": (
             auftrag.zustand == Auftrag.FREIGEGEBEN
+            # KIPM-44: Werkbank-Aufträge lehnt kipm_uebernehmen ohnehin ab (WERKBANK_ZUGEWIESEN).
+            and auftrag.ausfuehrungsweg == Auftrag.WEG_CHAT
             and not auftrag.hat_bearbeiter
             and sperre is None
             and (

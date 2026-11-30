@@ -168,6 +168,17 @@ def werkbank_pflegen(request: HttpRequest, instanz_id: int, wahl: str) -> HttpRe
                 f"„{instanz.name}“ ist für „{projekt.name}“ "
                 + ("pausiert: KI-PM weist sie dort ab." if wahl == "pausieren" else "fortgesetzt."),
             )
+        elif wahl == "automatik":
+            bindung = get_object_or_404(
+                WerkbankProjektbindung, pk=int(request.POST.get("bindung") or 0), instanz=instanz
+            )
+            an = request.POST.get("an") == "1"
+            werkbank.automatik_setzen(akteur, bindung, an=an)
+            messages.success(
+                request,
+                f"Automatische Zuweisung an „{instanz.name}“ für „{bindung.projekt.name}“ "
+                + ("eingeschaltet." if an else "ausgeschaltet."),
+            )
         elif wahl == "erneuern":
             if request.POST.get("bestaetigt") != "1":
                 raise dienst.DienstFehler(

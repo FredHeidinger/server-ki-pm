@@ -1401,6 +1401,11 @@ class WerkbankProjektbindung(models.Model):
     bereit_gruende = models.JSONField(default=list, blank=True)
     bereit_gemeldet_am = models.DateTimeField(null=True, blank=True)
     konfig_fingerabdruecke = models.JSONField(default=dict, blank=True)
+    # KIPM-38 (F1): Jede Freigabe eines Auftrags an diesem Arbeitsort weist ihn dieser Werkbank zu
+    # (``werkbank.automatisch_zuweisen``). Nur Fred schaltet das (``werkbank.automatik_setzen``).
+    automatisch_zuweisen = models.BooleanField(
+        "Freigegebene Aufträge automatisch zuweisen", default=False
+    )
 
     class Meta:
         constraints = [

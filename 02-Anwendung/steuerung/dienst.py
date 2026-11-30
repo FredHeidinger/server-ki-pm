@@ -2477,6 +2477,12 @@ def auftrag_freigeben(akteur: Akteur, auftrag: Auftrag, *, w1_revision=None) -> 
         offen = [p for p in freigabepruefung(auftrag) if not p.erfuellt]
         if offen:
             raise Konflikt("Freigabe nicht möglich: " + "; ".join(p.text for p in offen))
+        if auftrag.chat_delegation_id is None:
+            from . import werkbank
+
+            # KIPM-38: Hat der Arbeitsort eine Werkbank mit Automatik, geht der Auftrag dorthin,
+            # gleich wer freigibt; sonst ändert sich nichts.
+            werkbank.automatisch_zuweisen(akteur, auftrag)
         auftrag.zustand = Auftrag.FREIGEGEBEN
         auftrag.freigegeben_am = timezone.now()
         auftrag.save(update_fields=["zustand", "freigegeben_am", "aktualisiert_am"])

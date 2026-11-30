@@ -745,6 +745,90 @@ def zuweisen(
     return zuweisung
 
 
+def automatik_setzen(akteur: dienst.Akteur, bindung: WerkbankProjektbindung, *, an: bool) -> None:
+    """Die automatische Zuweisung einer Projektbindung schalten (KIPM-38, nur der Owner). Wirkt
+    nur auf künftige Freigaben; freigegebene oder zugewiesene Aufträge bleiben, wie sie sind."""
+    dienst._owner_erforderlich(akteur, "Die automatische Zuweisung schalten")
+    if type(an) is not bool:
+        raise dienst.DienstFehler("Die Automatik ist an oder aus.")
+    with transaction.atomic():
+        b = WerkbankProjektbindung.objects.select_related("instanz", "projekt").get(pk=bindung.pk)
+        if b.automatisch_zuweisen == an:
+            return
+        b.automatisch_zuweisen = an
+        b.save(update_fields=["automatisch_zuweisen"])
+        ort = bindungsort(b)
+        dienst._ereignis(
+            akteur,
+            projekt=b.projekt,
+            objekt_typ="Werkbank",
+            objekt_kennung=b.instanz.name,
+            ereignis="Werkbank: automatische Zuweisung " + ("an" if an else "aus"),
+            anlass=f"{b.projekt.kennung} · {ort.name if ort else 'ohne Arbeitsort'}",
+        )
+
+
+def automatik_ziel(auftrag: Auftrag) -> WerkbankProjektbindung | None:
+    """Die eine Projektbindung, der eine Freigabe diesen Auftrag automatisch zuweist, sonst None.
+
+    Nur gewöhnliche Chat-Aufträge ohne Zuweisung und ohne Menschenschritt; das Ziel muss die
+    Automatik eingeschaltet haben, genau zum geplanten Arbeitsort gehören und erreichbar sein
+    (Werkbank aktiv, Projekt erlaubt, Zugang gültig). Mehrere passende Ziele: keine Wahl."""
+    from . import auftragsregeln
+
+    if (
+        auftrag.chat_delegation_id is not None
+        or auftrag.ausfuehrungsweg != Auftrag.WEG_CHAT
+        or WerkbankZuweisung.objects.filter(auftrag_id=auftrag.pk).exists()
+        or auftragsregeln.menschenschritt(auftrag)
+    ):
+        return None
+    ort_id = auftrag.aktuelle_revision.arbeitsort_id
+    if ort_id is None:
+        return None
+    treffer = []
+    for b in WerkbankProjektbindung.objects.filter(
+        projekt_id=auftrag.projekt_id, automatisch_zuweisen=True
+    ).select_related("instanz__bindung", "projekt", "arbeitsort"):
+        ort = bindungsort(b)
+        zugang = b.instanz.bindung
+        if (
+            ort is not None
+            and ort.pk == ort_id
+            and projekt_erlaubt(b.instanz, b.projekt)
+            and zugang is not None
+            and zugang.aktiv
+        ):
+            treffer.append(b)
+    return treffer[0] if len(treffer) == 1 else None
+
+
+def automatisch_zuweisen(akteur: dienst.Akteur, auftrag: Auftrag) -> WerkbankZuweisung | None:
+    """Teil von ``dienst.auftrag_freigeben`` (gleiche Transaktion, nach bestandener Freigabeprüfung,
+    vor dem Zustandswechsel): legt die Zuweisung an das Automatik-Ziel an. Die Befugnis ist die der
+    Freigabe; das Ziel hat Fred mit dem Schalter festgelegt. Ändert ``auftrag`` an Ort und
+    Stelle."""
+    ziel = automatik_ziel(auftrag)
+    if ziel is None:
+        return None
+    zuweisung = WerkbankZuweisung.objects.create(
+        auftrag=auftrag, instanz=ziel.instanz, projektbindung=ziel, geaendert_von=akteur.name
+    )
+    auftrag.ausfuehrungsweg = Auftrag.WEG_WERKBANK
+    auftrag.save(update_fields=["ausfuehrungsweg", "aktualisiert_am"])
+    zuweisung.ereignis = dienst._ereignis(
+        akteur,
+        projekt=auftrag.projekt,
+        objekt_typ="Auftrag",
+        objekt_kennung=auftrag.nummer,
+        ereignis="Werkbank automatisch zugewiesen",
+        anlass=f"{ziel.instanz.name}, Zuweisungsfassung {zuweisung.version}",
+        revision=str(auftrag.revision_nr),
+    )
+    zuweisung.save(update_fields=["ereignis"])
+    return zuweisung
+
+
 def zuweisung_aufheben(akteur: dienst.Akteur, auftrag: Auftrag) -> None:
     """Das Ausführungsziel wieder entfernen (nur der Owner), solange nie eine Ausführung
     begonnen hat; der Auftrag geht zurück in den Entwurf und wird wieder ein Chat-Auftrag."""
