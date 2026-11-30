@@ -45,6 +45,12 @@
 </section>
 {% endif %}
 
+<section class="box" id="zugaenge">
+<h2>Verbundene Programme</h2>
+<p class="gedaempft klein">Je Programm ein Zugang für alle Projekte: „Claude Desktop“ gilt für alle Claude-Sitzungen auf diesem PC (auch geplante Läufe), „ChatGPT Desktop (Codex)“ für Codex.</p>
+{% include "steuerung/zugangstabelle.html" %}
+</section>
+
 <section id="github" class="box{% if github.fehler %} warn{% endif %}" aria-labelledby="h-github">
   <h2 id="h-github">GitHub verbinden</h2>
   <p class="gedaempft">Damit zeigt jedes Projekt seine Version aus GitHub. KI-PM liest dort nur Releases und Bereitstellungen und ändert nichts. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt; KI-Zugänge kommen nicht an ihn heran.</p>
@@ -97,6 +103,4 @@
   {% else %}<p class="gedaempft">Keine offenen Ordner. Arbeitet eine KI aus einem unbekannten Ordner, erscheint er hier.</p>{% endif %}
 </section>
 
-<h2>Verbundene Programme</h2>
-{% include "steuerung/zugangstabelle.html" %}
 {% endblock %}

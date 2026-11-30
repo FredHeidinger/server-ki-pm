@@ -70,11 +70,19 @@
             <tr><th scope="row">Kennung der Projektbindung</th><td><code id="wert-{{ w.pk }}-bindung-{{ b.pk }}-nummer">{{ b.pk }}</code> <button type="button" class="knopf zweit klein" data-kopieren="wert-{{ w.pk }}-bindung-{{ b.pk }}-nummer">Kopieren</button></td><td>Verbindet dieses Projekt mit dieser Werkbank.</td></tr>
             <tr><th scope="row">Version der Projektbindung</th><td><code id="wert-{{ w.pk }}-bindung-{{ b.pk }}-version">{{ b.version }}</code> <button type="button" class="knopf zweit klein" data-kopieren="wert-{{ w.pk }}-bindung-{{ b.pk }}-version">Kopieren</button></td><td>Steigt, wenn sich Projekt oder Arbeitsort ändern; eine alte Version wird abgewiesen.</td></tr>
             <tr><th scope="row">Projekt in KI-PM</th><td><code id="wert-{{ w.pk }}-bindung-{{ b.pk }}-projekt">{{ b.projekt.kennung }}</code> <button type="button" class="knopf zweit klein" data-kopieren="wert-{{ w.pk }}-bindung-{{ b.pk }}-projekt">Kopieren</button></td><td>Kurzname des Projekts in KI-PM.</td></tr>
-            <tr><th scope="row">In KI-PM bestätigter Arbeitsort</th><td>{% if b.ort and b.ort.pfad %}<code id="wert-{{ w.pk }}-bindung-{{ b.pk }}-ort">{{ b.ort.pfad }}</code> <button type="button" class="knopf zweit klein" data-kopieren="wert-{{ w.pk }}-bindung-{{ b.pk }}-ort">Kopieren</button>{% elif b.ort %}<span class="status warn">Arbeitsort „{{ b.ort.name }}“ hat keinen Ordner.</span> Ordner in den Projekteinstellungen eintragen.{% elif b.ort_unbestaetigt %}<span class="status warn">Arbeitsort „{{ b.ort_unbestaetigt.name }}“ ist noch nicht bestätigt.</span> In den Projekteinstellungen bestätigen.{% else %}<span class="status warn">Kein bestätigter Arbeitsort.</span> In den Projekteinstellungen einen Arbeitsort anlegen und bestätigen.{% endif %}</td><td>Der Ordner muss genau so auf dem PC liegen; sonst startet die Werkbank nichts.</td></tr>
+            <tr><th scope="row">In KI-PM bestätigter Arbeitsort</th><td>{% if b.ort and b.ort.pfad %}<code id="wert-{{ w.pk }}-bindung-{{ b.pk }}-ort">{{ b.ort.pfad }}</code> <button type="button" class="knopf zweit klein" data-kopieren="wert-{{ w.pk }}-bindung-{{ b.pk }}-ort">Kopieren</button>{% elif b.ort %}<span class="status warn">Arbeitsort „{{ b.ort.name }}“ hat keinen Ordner.</span> Ordner in den <a href="{% url 'projekt_einstellungen' kennung=b.projekt.kennung %}">Projekteinstellungen</a> eintragen.{% elif b.ort_unbestaetigt %}<span class="status warn">Arbeitsort „{{ b.ort_unbestaetigt.name }}“ ist noch nicht bestätigt.</span> In den <a href="{% url 'projekt_einstellungen' kennung=b.projekt.kennung %}">Projekteinstellungen</a> bestätigen.{% else %}<span class="status warn">Kein bestätigter Arbeitsort.</span> In den <a href="{% url 'projekt_einstellungen' kennung=b.projekt.kennung %}">Projekteinstellungen</a> einen Arbeitsort anlegen und bestätigen.{% endif %}</td><td>Der Ordner muss genau so auf dem PC liegen; sonst startet die Werkbank nichts.</td></tr>
           </tbody>
         </table></div>
         {% empty %}<p class="gedaempft klein">Noch kein Projekt freigegeben. Unter „Erlaubte Projekte“ eines ankreuzen.</p>{% endfor %}
       </details>
+      {% endif %}
+      {% if not w.gesperrt %}
+      <form method="post" action="{% url 'werkbank_pflegen' instanz_id=w.pk wahl='projekte' %}" class="formular klein erlaubte-projekte">{% csrf_token %}
+        <fieldset><legend>Erlaubte Projekte</legend>
+        <p class="gedaempft klein">Nur für angekreuzte Projekte holt diese Werkbank Aufträge ab.</p>
+        {% for p in werkbank_projekte %}<label><input type="checkbox" name="projekt" value="{{ p.pk }}"{% if p.pk in w.erlaubt_ids %} checked{% endif %}> {{ p.name }}</label> {% endfor %}
+        </fieldset>
+        <button type="submit" class="knopf zweit klein">Erlaubte Projekte speichern</button></form>
       {% endif %}
       <div class="eintragaktionen">
         {% if not w.gesperrt %}
@@ -85,10 +93,6 @@
             <label>Neuer Schlüssel gültig (Tage)<br><input type="number" name="tage" value="90" min="1" max="365" required></label>
             <label><input type="checkbox" name="bestaetigt" value="1" required> Mir ist klar: Der bisherige Schlüssel gilt danach sofort nicht mehr.</label>
             <button type="submit" class="knopf klein">Neuen Schlüssel erzeugen</button></form></details>
-        <details class="mehr"><summary>Erlaubte Projekte</summary>
-          <form method="post" action="{% url 'werkbank_pflegen' instanz_id=w.pk wahl='projekte' %}" class="formular klein">{% csrf_token %}
-            {% for p in werkbank_projekte %}<label><input type="checkbox" name="projekt" value="{{ p.pk }}"{% if p.pk in w.erlaubt_ids %} checked{% endif %}> {{ p.name }}</label><br>{% endfor %}
-            <button type="submit" class="knopf klein">Speichern</button></form></details>
         {% endif %}
         {% if w.loeschbar %}
         <form method="post" action="{% url 'werkbank_pflegen' instanz_id=w.pk wahl='loeschen' %}" class="inline">{% csrf_token %}<button type="submit" class="knopf zweit klein gefahr">Löschen</button></form>

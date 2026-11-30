@@ -29,7 +29,6 @@
   {% endif %}
 </header>
 
-{% if werkbank %}{% include "steuerung/auftrag_werkbank.html" %}{% endif %}
 
 <div class="auftrag-raster">
 <div class="spalte-links">
@@ -52,8 +51,8 @@
   <dl class="felder">
     <dt>Ziel</dt><dd>{{ rev.ziel|linebreaksbr|default:"<em>noch leer</em>" }}</dd>
     <dt>Nicht-Ziele</dt><dd>{{ rev.nicht_ziele|linebreaksbr|default:"<em>noch leer</em>" }}</dd>
-    <dt>Arbeitsort</dt><dd>{% if rev.arbeitsort %}{{ rev.arbeitsort.name }}{% if rev.arbeitsort.pfad %} · <code>{{ rev.arbeitsort.pfad }}</code>{% endif %}{% if not rev.arbeitsort.bestaetigt %} <span class="status warn">Vorschlag</span>{% endif %}{% if rev.arbeitsort.projekt_id != auftrag.projekt_id %} <span class="gedaempft klein">Ort der abgeschlossenen Arbeit, früheres Projekt {{ rev.arbeitsort.projekt.name }}</span>{% endif %}{% else %}<em>noch leer</em>{% endif %}</dd>
-    <dt>Schreibumfang</dt><dd>{% for m in rev.muster %}<code>{{ m }}</code> {% empty %}<em>noch leer</em>{% endfor %}</dd>
+    <dt>Arbeitsort</dt><dd><span class="gedaempft klein">Ordner, in dem gearbeitet wird: </span>{% if rev.arbeitsort %}{{ rev.arbeitsort.name }}{% if rev.arbeitsort.pfad %} · <code>{{ rev.arbeitsort.pfad }}</code>{% endif %}{% if not rev.arbeitsort.bestaetigt %} <span class="status warn">Vorschlag</span>{% endif %}{% if rev.arbeitsort.projekt_id != auftrag.projekt_id %} <span class="gedaempft klein">Ort der abgeschlossenen Arbeit, früheres Projekt {{ rev.arbeitsort.projekt.name }}</span>{% endif %}{% else %}<em>noch leer</em>{% endif %}</dd>
+    <dt>Schreibumfang</dt><dd><span class="gedaempft klein">Dateien, die geändert werden dürfen: </span>{% for m in rev.muster %}<code>{{ m }}</code> {% empty %}<em>noch leer</em>{% endfor %}</dd>
     <dt>Kriterien</dt><dd>{% if rev.kriterien %}<ol class="kriterien">{% for k in rev.kriterien %}<li>{{ k }}</li>{% endfor %}</ol>{% else %}<em>noch leer</em>{% endif %}</dd>
   </dl>
   <details class="mehr">
@@ -90,6 +89,8 @@
   {% endif %}
   {% if ist_bearbeiter and auftrag.zustand in "IN_ARBEIT BLOCKIERT" %}<p><a class="knopf zweit" href="{% url 'eigenes_ergebnis' auftrag_id=auftrag.pk %}">Mein Ergebnis einreichen</a></p>{% endif %}
 </section>
+
+{% if werkbank %}{% include "steuerung/auftrag_werkbank.html" %}{% endif %}
 
 </div>
 <div class="spalte-rechts">

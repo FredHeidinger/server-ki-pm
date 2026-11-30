@@ -3,7 +3,7 @@
 <section class="box{% if w.bedarf %} warn{% endif %}" id="werkbank" aria-labelledby="h-werkbank-{{ auftrag.pk }}">
   <h2 id="h-werkbank-{{ auftrag.pk }}">Ausführung</h2>
   <p>Ausführungsweg: <strong>{% if z %}Werkbank {{ z.instanz.name }}{% else %}Chat{% endif %}</strong>
-    {% if z %}<span class="gedaempft klein">· Zuweisungsfassung {{ z.version }}</span>
+    {% if z %}
     {% if w.keine_antwort %}<span class="status bad">keine Antwort seit mehr als 90 Sekunden</span>{% endif %}
     {% if w.warten_auf_werkbank %}<span class="status ok">freigegeben, Kontext gebunden: wartet auf die Werkbank</span>
     {% elif auftrag.zustand == "FREIGEGEBEN" %}<span class="status warn">Freigabe ohne gebundenen Kontext</span>{% endif %}{% endif %}</p>
@@ -24,6 +24,8 @@
   </form>
   {% elif w.ziele and not z %}<p class="gedaempft klein"><span class="knopf zweit klein" aria-disabled="true">Werkbank zuweisen – nicht möglich</span> In diesem Zustand ({{ auftrag.get_zustand_display }}) ändert sich das Ziel nicht.</p>{% endif %}
   {% if z %}
+  <details class="mehr technik"><summary>Technische Angaben</summary>
+  <p class="gedaempft klein">Zuweisungsfassung {{ z.version }}{% if ausf %} · Ausführung {{ ausf.ausfuehrung_id|stringformat:"s"|slice:":8" }} · Statusversion {{ ausf.statusversion }} · Revision {{ ausf.revision }}{% endif %}</p>
   <h3>Zielverbund</h3>
   <p class="klein">Repositories dieses Auftrags: <strong>{{ z.projektbindung.arbeitsort.name|default:z.projektbindung.projekt.name }}</strong> (Ziel){% for m in w.verbund %}, <strong>{{ m.arbeitsort.name }}</strong> ({{ m.projekt.name }}){% endfor %}.
     {% if w.fassung_2 %}<span class="status warn">braucht eine Werkbank mit Vertrag 2</span>{% endif %}</p>
@@ -38,12 +40,13 @@
   {% elif w.verbund_kandidaten %}<p class="gedaempft klein"><span class="knopf zweit klein" aria-disabled="true">Zielverbund ändern – nicht möglich</span> In diesem Zustand ({{ auftrag.get_zustand_display }}) ändert er sich nicht.</p>{% endif %}
     {% if w.darf_aufheben %}<form method="post" action="{% url 'auftrag_zuweisen' auftrag_id=auftrag.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="wahl" value="aufheben"><button type="submit" class="knopf zweit klein">Zuweisung aufheben</button></form>
     {% else %}<p class="gedaempft klein"><span class="knopf zweit klein" aria-disabled="true">Zuweisung aufheben – nicht möglich</span> Es gab schon eine Ausführung; sie bleibt für den Verlauf. Über „Bearbeitung ändern“ geht der Auftrag zurück in den Entwurf.</p>{% endif %}
+  </details>
   {% endif %}
 
   {% if ausf %}
-  <h3>Ausführung {{ ausf.ausfuehrung_id|stringformat:"s"|slice:":8" }}</h3>
+  <h3>Ausführung auf der Werkbank</h3>
   <p><span class="status {% if ausf.zustand == 'abschluss_gemeldet' or ausf.zustand == 'abgeschlossen' %}ok{% elif w.bedarf or ausf.zustand == 'fehler' or ausf.zustand == 'unklar' %}bad{% elif ausf.zustand == 'offline' or ausf.halt_zweck %}warn{% endif %}">{{ w.zustand_text }}</span>
-    <span class="gedaempft klein">· Statusversion {{ ausf.statusversion }} · Revision {{ ausf.revision }}{% if ausf.halt_zweck == "kontext_veraltet" %} · Kontext veraltet: neue Freigabe nötig{% endif %}</span></p>
+    {% if ausf.halt_zweck == "kontext_veraltet" %}<span class="gedaempft klein">· Kontext veraltet: neue Freigabe nötig</span>{% endif %}</p>
   {% for g in w.abweichungen %}<p class="klein"><span class="status warn">Abweichung:</span> {{ g }}</p>{% endfor %}
   {% if w.letzter_fehler %}<p class="klein"><strong>Letzter Fehler (ganzer Auftrag):</strong> {{ w.letzter_fehler.text }} <span class="gedaempft">({{ w.letzter_fehler.code }}) · nicht mehr offen</span></p>{% endif %}
   {% if w.pakete %}<p>{{ w.pakete_erledigt }} von {{ w.pakete_zaehlen }} Paketen erledigt · {{ w.schritte_gesamt }} Schritt{{ w.schritte_gesamt|pluralize:",e" }} autorisiert</p>{% endif %}

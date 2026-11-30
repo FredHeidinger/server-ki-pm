@@ -4,7 +4,7 @@
   <p class="frage"><strong>Vorschlag {{ v.nummer }}: {{ v.get_art_display }}</strong> <span class="gedaempft klein">von {{ v.vorgeschlagen_von_name }}, {{ v.vorgeschlagen_am|date:"d.m. H:i" }}, für Revision {{ v.erwartete_revision }}{% if v.entscheidung %}, Bezug {{ v.entscheidung.nummer }}{% endif %}</span></p>
   {% if v.meldung %}<p class="eintragtext"><strong>Zu {{ v.meldung.get_art_display }} von {{ v.meldung.akteur_name }}:</strong> {{ v.meldung.text|truncatechars:300 }}</p>{% endif %}
   <p class="eintragtext"><strong>Vorgesehen:</strong> {{ v.text|linebreaksbr }}</p>
-  {% if v.plan %}<ul class="eintragtext">{% for feld, wert in v.plan.items %}{% if feld != "freigeben" %}<li>{{ feld }}: {{ wert|linebreaksbr }}</li>{% endif %}{% endfor %}<li>danach freigeben: {% if v.plan.freigeben %}ja{% else %}nein{% endif %}</li></ul>{% endif %}
+  {% if v.plan %}<ul class="eintragtext">{% for feld, wert in v.plan.items %}{% if feld != "freigeben" %}<li>{% if feld == "ziel" %}Ziel{% elif feld == "nicht_ziele" %}Nicht-Ziele{% elif feld == "schreibumfang" %}Schreibumfang (Dateien, die geändert werden dürfen){% elif feld == "abnahmekriterien" %}Kriterien{% elif feld == "beschreibung" %}Beschreibung{% elif feld == "quellen" %}Quellen{% else %}{{ feld }}{% endif %}: {{ wert|linebreaksbr }}</li>{% endif %}{% endfor %}<li>danach freigeben: {% if v.plan.freigeben %}ja{% else %}nein{% endif %}</li></ul>{% endif %}
   {% if w.gueltig %}
   <table class="wirkung">
     <caption>Was die Bestätigung jetzt bewirkt</caption>

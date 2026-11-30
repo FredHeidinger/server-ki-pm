@@ -31,7 +31,12 @@ class StandardzielAuswahl(ZielName, forms.ModelChoiceField):
 
 class W1ErlaubnisForm(forms.Form):
     projekt = forms.ModelChoiceField(label="Projekt", queryset=Projekt.objects.none())
-    bindung = forms.ModelChoiceField(label="Verbundener Chat", queryset=ChatBindung.objects.none())
+    bindung = forms.ModelChoiceField(
+        label="Programm (Zugang)",
+        queryset=ChatBindung.objects.none(),
+        help_text="„Claude Desktop“ steht für alle Claude-Sitzungen auf diesem PC, auch geplante "
+        "Läufe; „ChatGPT Desktop (Codex)“ für Codex.",
+    )
     ziele = ZielAuswahl(
         label="Erlaubte Werkbankziele",
         queryset=WerkbankProjektbindung.objects.none(),
