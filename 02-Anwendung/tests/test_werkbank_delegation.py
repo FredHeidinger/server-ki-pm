@@ -686,7 +686,7 @@ def test_anzeigename_allein_entwertet_w1_freigabe_nicht(umfeld):
 
 
 @pytest.mark.parametrize("aenderung", ["neue_version", "archiviert", "langer_text", "unveraendert"])
-def test_w1_freigabe_bindet_den_vollstaendigen_quellenstand(umfeld, aenderung):
+def test_w1_freigabe_bleibt_bei_geaendertem_quellenstand(umfeld, aenderung):
     from steuerung import akte
 
     owner, projekt, _, _ = umfeld
@@ -708,12 +708,10 @@ def test_w1_freigabe_bindet_den_vollstaendigen_quellenstand(umfeld, aenderung):
         werkbank.delegation_freigaben_pruefen(owner, projekt)
     a.refresh_from_db()
     assert a.chat_budget_reserviert and not a.ausfuehrungen.exists()
-    if aenderung == "unveraendert":
-        assert a.zustand == Auftrag.FREIGEGEBEN and a.zuweisung.kontext_sha256 == vorher
-        assert a.zuweisung.version == zuweisungsversion
-    else:
-        assert a.zustand == Auftrag.ENTWURF and not a.zuweisung.kontext_sha256
-        assert a.zuweisung.version == zuweisungsversion + 1
+    # Erwartung geändert durch Freds Entscheidung F3 (KIPM-39): geändertes Projektwissen entwertet
+    # die Freigabe nicht mehr; den Kontext bindet erst der Snapshot bei der Abholung.
+    assert a.zustand == Auftrag.FREIGEGEBEN and a.zuweisung.kontext_sha256 == vorher
+    assert a.zuweisung.version == zuweisungsversion
 
 
 @pytest.mark.parametrize("variante", ["geteilt", "fremd", "altes_hashformat"])
@@ -744,7 +742,8 @@ def test_quellenbindung_beachtet_projektgeltung_und_bestehende_freigaben(
             entscheidung="Berichte auf Englisch.",
         )
     a.refresh_from_db()
-    if variante == "fremd":
+    if variante != "altes_hashformat":
+        # KIPM-39 (F3): auch eine geteilte Entscheidung entwertet die Freigabe nicht mehr.
         assert a.zustand == Auftrag.FREIGEGEBEN
     else:
         assert a.zustand == Auftrag.ENTWURF and not a.zuweisung.kontext_sha256
@@ -758,7 +757,7 @@ def test_quellenbindung_beachtet_projektgeltung_und_bestehende_freigaben(
 @pytest.mark.parametrize(
     "aenderung", ["extrakt", "pruefung_ausstehend", "archivierung", "widerruf", "repo", "gleich"]
 )
-def test_w1_freigabe_bindet_lesbare_altquellen(umfeld, aenderung):
+def test_w1_freigabe_bleibt_bei_geaenderten_altquellen(umfeld, aenderung):
     from steuerung import akte
     from steuerung.models import Unterlage, Unterlagenversion
 
@@ -798,11 +797,8 @@ def test_w1_freigabe_bindet_lesbare_altquellen(umfeld, aenderung):
     werkbank.delegation_freigaben_pruefen(owner, projekt)
     a.refresh_from_db()
     assert a.chat_budget_reserviert and not a.ausfuehrungen.exists()
-    if aenderung == "gleich":
-        assert a.zustand == Auftrag.FREIGEGEBEN and a.zuweisung.version == fassung
-    else:
-        assert a.zustand == Auftrag.ENTWURF and not a.zuweisung.kontext_sha256
-        assert a.zuweisung.version == fassung + 1
+    # KIPM-39 (F3): Altquellen binden die Freigabe nicht mehr; sie gilt unverändert weiter.
+    assert a.zustand == Auftrag.FREIGEGEBEN and a.zuweisung.version == fassung
 
 
 def test_w1_altquellen_ohne_leserecht_erhalten_bestehende_bindung(umfeld):

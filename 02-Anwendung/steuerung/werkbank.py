@@ -544,7 +544,8 @@ def kontext_hash(snapshot: dict) -> str:
 
 
 def delegierter_quellenhash(projekt_id: int) -> str:
-    """Freigabebasis der lesbaren Projektunterlagen, Profilfelder und Entscheidungen.
+    """Hash der lesbaren Projektunterlagen, Profilfelder und Entscheidungen (bis KIPM-39 die
+    Freigabebasis delegierter Aufträge; heute nur noch in ``fruehere_freigabebasis``).
 
     W1 bindet auch Text jenseits der v1-Transportvorschau. Links bleiben Adressen.
     Die Zielbindung mit Arbeitsort und Repo wird bereits über die Delegationsfassung geprüft.
@@ -641,7 +642,7 @@ def kontext_binden(auftrag: Auftrag) -> None:
     if zuweisung is not None:
         from . import werkbank_verbund
 
-        # Ohne Zielverbund genau die bisherige Basis (Projektquellen bzw. Kontext).
+        # KIPM-39: Auftrag, Revision, Zielort und Verbund; das Projektwissen bindet die Abholung.
         zuweisung.kontext_sha256 = werkbank_verbund.freigabebasis(auftrag)
         zuweisung.save(update_fields=["kontext_sha256", "geaendert_am"])
 
@@ -1220,8 +1221,7 @@ def _uebernehmen(instanz, n, q: QuellePruefung, op: WerkbankOperation) -> Ausgan
         )
     if a.hat_bearbeiter or _aktive_ausfuehrung(a):
         raise _konflikt(f"{a.nummer} hat schon einen Bearbeiter oder eine Ausführung.", abgleich)
-    basis = werkbank_verbund.freigabebasis(a)
-    if not zuweisung.kontext_sha256 or zuweisung.kontext_sha256 != basis:
+    if not werkbank_verbund.freigabe_gilt(a, zuweisung.kontext_sha256):
         raise _konflikt(
             "Der fachliche Kontext hat sich seit der Freigabe geändert.",
             "Der Owner gibt den Auftrag in KI-PM neu frei; danach neu übernehmen.",

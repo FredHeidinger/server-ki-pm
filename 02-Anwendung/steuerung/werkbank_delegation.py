@@ -355,11 +355,12 @@ def freigaben_pruefen(akteur, projekt, *, delegation_id=None):
                 if a.zustand == Auftrag.FREIGEGEBEN:
                     from . import werkbank_verbund
 
-                    # Projektquellen und, falls vorhanden, der Zielverbund (KIPM-36).
-                    if z.kontext_sha256 != werkbank_verbund.freigabebasis(a):
+                    # Zielverbund (KIPM-36); Projektwissen bindet seit KIPM-39 erst die Abholung.
+                    # Eine Freigabe aus der Zeit davor gilt, solange ihr Wissen unverändert ist.
+                    if not werkbank_verbund.freigabe_gilt(a, z.kontext_sha256):
                         raise dienst.Konflikt(
-                            "Die gebundenen Projektquellen haben sich geändert. "
-                            "Den aktuellen Stand neu freigeben."
+                            "Die gebundenen Projektquellen oder der Zielverbund haben sich "
+                            "geändert. Den aktuellen Stand neu freigeben."
                         )
             except dienst.DienstFehler as fehler:
                 grund = str(fehler)

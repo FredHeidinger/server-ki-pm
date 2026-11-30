@@ -178,9 +178,45 @@ def _mitgliedsstand(pb: WerkbankProjektbindung) -> dict:
 
 
 def freigabebasis(auftrag: Auftrag) -> str:
-    """Was die Freigabe bindet: die bisherige Basis (delegiert: Projektquellen, sonst Kontext) und,
-    nur wenn es Mitglieder gibt, deren Bindungsstand. Ändert sich ein Mitglied, passt der Hash
-    nicht mehr (X12)."""
+    """Was die Freigabe bindet (KIPM-39, Freds Entscheidung F3): Auftrag und Revision sowie der
+    Bindungsstand der Verbundmitglieder, nicht mehr das Projektwissen. Den Kontext bindet der
+    Snapshot bei der Abholung; während eines Laufs hält ``kontext_geaendert`` an. Ändert sich ein
+    Mitglied, passt der Hash nicht mehr (X12)."""
+    zuweisung = WerkbankZuweisung.objects.filter(auftrag=auftrag).first()
+    weitere = mitglieder(zuweisung)
+    return werkbank_vertrag.sha256_hex(
+        {
+            "bindung": "freigabe/2",
+            "auftrag": auftrag.pk,
+            "revision": auftrag.revision_nr,
+            "ziel": _zielort(zuweisung),
+            "verbund": [_mitgliedsstand(pb) for pb in weitere],
+        }
+    )
+
+
+def _zielort(zuweisung: WerkbankZuweisung | None) -> list | None:
+    """Wohin die Freigabe zielt: Ordner und Repository des Zielarbeitsorts (Gegenprüfung
+    KIPM-39). Ein neuer Anzeigename ändert das Ziel nicht."""
+    if zuweisung is None:
+        return None
+    ort = werkbank.bindungsort(zuweisung.projektbindung)
+    if ort is None:
+        return None
+    return [ort.pk, ort.pfad, ort.repository, ort.aktiv, ort.bestaetigt]
+
+
+def freigabe_gilt(auftrag: Auftrag, gebunden: str) -> bool:
+    """Passt die gespeicherte Freigabebindung? Freigaben aus der Zeit vor KIPM-39 tragen noch die
+    frühere Form; sie gelten, solange sich ihr Projektwissen nicht geändert hat."""
+    if not gebunden:
+        return False
+    return gebunden == freigabebasis(auftrag) or gebunden == fruehere_freigabebasis(auftrag)
+
+
+def fruehere_freigabebasis(auftrag: Auftrag) -> str:
+    """Die Bindung vor KIPM-39: bisherige Basis (delegiert: Projektquellen, sonst Kontext) und,
+    nur wenn es Mitglieder gibt, deren Bindungsstand. Nur noch zum Prüfen alter Freigaben."""
     if auftrag.chat_delegation_id is not None:
         basis = werkbank.delegierter_quellenhash(auftrag.projekt_id)
     else:

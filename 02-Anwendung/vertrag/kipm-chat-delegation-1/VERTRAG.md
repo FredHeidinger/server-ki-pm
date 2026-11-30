@@ -32,12 +32,14 @@ Derzeit nutzbare Einzelaktionen: `auftrag_anlegen`, `auftrag_aendern`, `zuweisen
 Start, Fortsetzen und Integration bleiben ohne v2-Gegenstelle nicht verfügbar. Der Dienst
 prüft Rechte und Zielstände vor jeder Wirkung frisch in derselben SQLite-Schreibtransaktion.
 
-Für eine ausstehende delegierte Freigabe bindet KI-PM die Profilfelder des Projekts, seine
-geltenden Entscheidungen sowie die vollständigen neuesten Fassungen aktiver Projekttexte und
-Linkadressen. Ändert sich diese Basis, kehrt der Auftrag beim Abgleich in den Entwurf zurück.
-Die Projektzuweisung erhält eine neue Fassung. Nach Prüfung kann der berechtigte Chat mit
-einer neuen Anfragekennung erneut freigeben. Die bestehende Budgetreservierung gilt weiter.
-Auch bei einer Freigabe im früheren Hashformat prüft der Abgleich die aktuelle Quellenbindung.
+Seit KIPM-39 (Freds Entscheidung F3, 30.11.2026) bindet eine ausstehende delegierte Freigabe
+Auftrag, Revision, Zielarbeitsort (Ordner, Repository) und Zielverbund, nicht mehr das
+Projektwissen (Profil, Entscheidungen, Texte, Links). Den Kontext bindet der Snapshot bei der
+Abholung; während eines Laufs fordert eine Wissensänderung einen Halt an. Ändert sich die
+Bindung, kehrt der Auftrag beim Abgleich in den Entwurf zurück und die Projektzuweisung erhält
+eine neue Fassung; der berechtigte Chat kann mit einer neuen Anfragekennung erneut freigeben,
+die Budgetreservierung gilt weiter. Eine Freigabe in der Form vor KIPM-39 gilt, solange ihre
+damalige Quellenbindung unverändert ist.
 
 `budget` hat genau `waehrung`, `geld_mikro`, `zeit_ms`, `aufrufe`. Unterstützte Währungen:
 USD und EUR, ohne Umrechnung. Alle Zahlen sind Ganzzahlen bis `2^53-1`, kein Boolean oder

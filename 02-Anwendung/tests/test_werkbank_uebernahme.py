@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from steuerung import akte, dienst, werkbank, werkbank_vertrag
+from steuerung import akte, dienst, werkbank, werkbank_verbund, werkbank_vertrag
 from steuerung.models import (
     Abhaengigkeit,
     Auftrag,
@@ -157,7 +157,7 @@ def test_zuweisen_mit_freigeben_haelt_eine_vorhandene_freigabe(akteur, projekt, 
     z = werkbank.zuweisen(akteur, a, pbindung, freigeben=True)
     a.refresh_from_db()
     assert a.zustand == Auftrag.FREIGEGEBEN and a.ausfuehrungsweg == Auftrag.WEG_WERKBANK
-    assert z.kontext_sha256 == werkbank.kontext_hash(werkbank.snapshot_bauen(a))
+    assert z.kontext_sha256 == werkbank_verbund.freigabebasis(a)  # KIPM-39
 
 
 def test_freigeben_und_zuweisen_ist_atomar(akteur, entwurf, pbindung):
@@ -165,7 +165,7 @@ def test_freigeben_und_zuweisen_ist_atomar(akteur, entwurf, pbindung):
     entwurf.refresh_from_db()
     assert entwurf.zustand == Auftrag.FREIGEGEBEN and entwurf.freigegeben_am is not None
     assert len(z.kontext_sha256) == 64 and not entwurf.hat_bearbeiter
-    assert z.kontext_sha256 == werkbank.kontext_hash(werkbank.snapshot_bauen(entwurf))
+    assert z.kontext_sha256 == werkbank_verbund.freigabebasis(entwurf)  # KIPM-39
 
 
 def test_freigeben_und_zuweisen_scheitert_ganz_oder_gar_nicht(akteur, projekt, pbindung):
@@ -181,7 +181,7 @@ def test_normale_freigabe_nach_zuweisung_bindet_die_kontextbasis(akteur, entwurf
     werkbank.zuweisen(akteur, entwurf, pbindung)
     dienst.auftrag_freigeben(akteur, entwurf)
     z = WerkbankZuweisung.objects.get(auftrag=entwurf)
-    assert z.kontext_sha256 == werkbank.kontext_hash(werkbank.snapshot_bauen(entwurf))
+    assert z.kontext_sha256 == werkbank_verbund.freigabebasis(entwurf)  # KIPM-39
 
 
 def test_freigabe_zuruecknehmen_loest_bindung_und_erhoeht_fassung(akteur, bereit):
@@ -356,13 +356,14 @@ def test_nicht_freigegeben_wird_abgelehnt(client, akteur, instanz, pbindung, ber
     assert not WerkbankAusfuehrung.objects.exists()
 
 
-def test_geaenderter_kontext_nach_freigabe_sperrt_die_uebernahme(
+def test_geaenderter_kontext_nach_freigabe_laesst_die_uebernahme_zu(
     client, akteur, projekt, instanz, pbindung, bereit
 ):
+    """Erwartung geändert durch Freds Entscheidung F3 (KIPM-39): Früher sperrte geändertes
+    Projektwissen die Übernahme; jetzt bindet erst der Snapshot bei der Abholung den Kontext."""
     akte.entscheidung_eintragen(akteur, projekt, entscheidung="Spät geändert", warum="x")
-    assert code(uebernehmen(client, instanz, pbindung, bereit), 409) == "KONTEXT_VERALTET"
-    bereit.refresh_from_db()
-    assert bereit.zustand == Auftrag.FREIGEGEBEN and not WerkbankAusfuehrung.objects.exists()
+    assert uebernehmen(client, instanz, pbindung, bereit).status_code == 200
+    assert WerkbankAusfuehrung.objects.filter(auftrag=bereit).count() == 1
 
 
 def test_freigabe_ohne_kontextbindung_reicht_nicht(client, instanz, pbindung, bereit):
