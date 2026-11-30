@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import dienst, werkbank
-from .forms_delegation import AKTIONSTEXTE, W1ErlaubnisForm
+from .forms_delegation import AKTIONSTEXTE
 from .models import WerkbankChatDelegation, WerkbankProjektbindung
 
 
@@ -66,37 +66,8 @@ def verwaltung(request):
                 text += " (geändert oder gesperrt, nicht verwendbar)"
             d.zieltexte.append(text)
         erlaubnisse.append(d)
-    result.update(
-        {
-            "w1_erlaubnisse": erlaubnisse,
-            "w1_form": getattr(request, "w1_form", None) or W1ErlaubnisForm(prefix="w1"),
-        }
-    )
+    result["w1_erlaubnisse"] = erlaubnisse
     return result
-
-
-@login_required
-@require_POST
-def erteilen(request):
-    if not request.user.is_active or not request.user.is_superuser:
-        return HttpResponseForbidden("W1-Erlaubnisse verwaltet nur der angemeldete Owner.")
-    form = W1ErlaubnisForm(request.POST, prefix="w1")
-    if form.is_valid():
-        try:
-            werkbank.delegation_erteilen(
-                dienst.Akteur.aus_benutzer(request.user), **form.dienst_daten()
-            )
-        except dienst.DienstFehler as fehler:
-            form.add_error(None, str(fehler))
-        else:
-            messages.success(request, "W1-Erlaubnis gespeichert. Es wurde kein Lauf gestartet.")
-            return redirect(reverse("verbindungen") + "#w1-erlaubnisse")
-    request.w1_form = form
-    from . import views
-
-    antwort = views.verbindungen(request)
-    antwort.status_code = 400
-    return antwort
 
 
 @login_required
