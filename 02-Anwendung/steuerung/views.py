@@ -43,6 +43,7 @@ from .forms import (
 )
 from .kontext import modulwahl
 from .models import (
+    AUSFUEHRUNG_AKTIV,
     Aktionsvorschlag,
     Arbeitsort,
     Auftrag,
@@ -259,6 +260,22 @@ def _werkbank_hauptaktion(auftrag: Auftrag) -> dict:
         was = ", ".join(sorted({arten.get(b["typ"], "Klärung") for b in bedarf}))
         satz = f"Die Werkbank wartet auf dich ({was}). Antworten und Freigaben stehen unten bei „Ausführung“."
         return {"art": "hinweis", "satz": satz, "kurz": "Werkbank wartet auf dich", "ziel": ziel}
+    if (
+        auftrag.zustand == Auftrag.BLOCKIERT
+        and ausf is not None
+        and ausf.zustand not in AUSFUEHRUNG_AKTIV
+    ):
+        # KIPM-46: die Werkbank hat mit Lücken aufgehört, die Ausführung ist beendet -- kein „nichts zu tun“
+        satz = (
+            "Die Werkbank hat mit Lücken aufgehört; die Ausführung ist beendet, das Repo frei. "
+            "Grund im Verlauf. Neuer Versuch: Auftrag bearbeiten (neu schneiden) und freigeben."
+        )
+        return {
+            "art": "hinweis",
+            "satz": satz,
+            "kurz": "Werkbank beendet, mit Lücken",
+            "ziel": ziel,
+        }
     satz = "In Arbeit auf einer KI-Werkbank. Für dich ist nichts zu tun."
     return {"art": "hinweis", "satz": satz, "kurz": "", "ziel": ziel}
 

@@ -40,6 +40,9 @@ FEST = (*GESPERRT, "unklar")
 FREIGABE_ARTEN = {"start_freigeben": "start", "uebernahme_freigeben": "uebernahme"}
 #: Zustände, in denen die Ausführung auf Fred oder eine Klärung wartet.
 WARTEND = ("wartet_antwort", "wartet_freigabe", "fehler", "unklar")
+#: Merkmal im Bedarf (nie offen): KI-PM hat den Abbruch nach einem Abschluss mit Lücken selbst
+#: angefordert (KIPM-46, `werkbank_aktionen._fehler`).
+SELBSTENDE = "selbstende"
 #: Paketzustände, nach denen ein ungeklärter Versuch des Pakets als geklärt gilt.
 ABGESCHLOSSEN = ("erledigt", "ersetzt", "zerlegt", "verworfen", "fehler")
 
@@ -91,13 +94,20 @@ def _blockade(ausf: WerkbankAusfuehrung, ziel: str) -> None:
         ausf.zustand = ziel
 
 
+def selbstende(ausf: WerkbankAusfuehrung) -> bool:
+    """KIPM-46: KI-PM hat den Abbruch selbst angefordert (Abschluss mit Lücken), nicht Fred."""
+    return ausf.halt_zweck == "abbrechen" and any(b.get("typ") == SELBSTENDE for b in ausf.bedarf)
+
+
 def auftrag_abgleichen(ausf: WerkbankAusfuehrung) -> None:
     """Der Auftragszustand folgt dem technischen Zustand: BLOCKIERT, solange nichts automatisch
-    weiterläuft und Frage, Freigabe, Fehler oder ein unklarer Ausgang wartet; sonst IN_ARBEIT."""
+    weiterläuft und Frage, Freigabe, Fehler oder ein unklarer Ausgang wartet; sonst IN_ARBEIT.
+    KIPM-46: ein Abschluss mit Lücken bleibt BLOCKIERT, auch während KI-PM den Abbruch anfordert."""
     a = Auftrag.objects.get(pk=ausf.auftrag_id)
     if a.zustand not in (Auftrag.IN_ARBEIT, Auftrag.BLOCKIERT):
         return
-    ziel = Auftrag.BLOCKIERT if ausf.zustand in WARTEND else Auftrag.IN_ARBEIT
+    wartet = ausf.zustand in WARTEND or selbstende(ausf)
+    ziel = Auftrag.BLOCKIERT if wartet else Auftrag.IN_ARBEIT
     if a.zustand != ziel:
         Auftrag.objects.filter(pk=a.pk).update(zustand=ziel)
 
@@ -136,10 +146,27 @@ def _paket(ausf: WerkbankAusfuehrung, name: str, **felder: Any) -> dict:
 
 def _klaeren(ausf: WerkbankAusfuehrung, paket: str, ausgang: str = "fehlschlag") -> None:
     """Der Ausgang der Versuche dieses Pakets ist bekannt: ``erfolg`` (danach kein neuer Versuch)
-    oder ``fehlschlag`` (neuer Versuch erlaubt)."""
-    WerkbankOperation.objects.filter(
-        ausfuehrung=ausf, art="schritt", paket=paket, klaerung="ungeklaert"
-    ).update(klaerung="geklaert", ausgang_art=ausgang)
+    oder ``fehlschlag`` (neuer Versuch erlaubt).
+
+    KIPM-47 (NEX-731): Die Werkbank fragt Schritte unter dem Schrittnamen an
+    (``<Plankennung>-A-<Zeit>-<Kennung>…``), meldet den Ausgang aber mit der Plankennung. Ein
+    Versuch gehört zum Paket, dessen längste bekannte Plankennung seinen Namen beginnt -- wie die
+    Werkbank selbst zuordnet (``ereignisse.plankennung`` mit ``bekannte``)."""
+    bekannt = {p.get("paket") for p in ausf.pakete if p.get("paket")} | {paket}
+    ids = [
+        op.pk
+        for op in WerkbankOperation.objects.filter(
+            ausfuehrung=ausf, art="schritt", klaerung="ungeklaert", paket__startswith=paket
+        )
+        if _plankennung(op.paket, bekannt) == paket
+    ]
+    WerkbankOperation.objects.filter(pk__in=ids).update(klaerung="geklaert", ausgang_art=ausgang)
+
+
+def _plankennung(schrittname: str, bekannt: set[str]) -> str:
+    """Die längste bekannte Plankennung, die den Schrittnamen ganz oder mit „-…“ beginnt."""
+    passend = [k for k in bekannt if schrittname == k or schrittname.startswith(k + "-")]
+    return max(passend, key=len) if passend else schrittname
 
 
 # --- Bauplan zur Anzeige ----------------------------------------------------------------------

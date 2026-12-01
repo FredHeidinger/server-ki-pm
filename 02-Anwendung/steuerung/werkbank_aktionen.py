@@ -14,12 +14,15 @@ from . import dienst, werkbank, werkbank_lauf, werkbank_vertrag
 from .models import (
     AUSFUEHRUNG_AKTIV,
     Auftrag,
+    Meldung,
     WerkbankAktion,
     WerkbankAusfuehrung,
     WerkbankZuweisung,
 )
 
 OFFEN = ("ausstehend", "angenommen")
+#: Fehlercode, mit dem die Werkbank einen Abschluss mit Lücken meldet (KIPM-46).
+SELBSTENDE_CODE = "ABSCHLUSS_UNVOLLSTAENDIG"
 #: Hat die Werkbank länger als so viele Sekunden nach einer Aktion noch abgeglichen, die Aktion aber
 #: weder angewendet noch abgewiesen, gilt sie als unbeantwortet (Testlauf KTL-1, B7).
 UNBEANTWORTET_S = 60
@@ -370,7 +373,7 @@ def _halt_bestaetigt(instanz, ausf, daten, op):
             "Abgleich abrufen und nur den angeforderten Halt bestätigen.",
         )
     if zweck == "abbrechen":
-        _abbruch_anwenden(instanz, ausf, {})
+        _abbruch_oder_selbstende(instanz, ausf, {})
     else:
         _zurueck_in_den_entwurf(instanz, ausf, zweck)
     return None
@@ -384,8 +387,65 @@ def _abbruch_bestaetigt(instanz, ausf, daten, op):
             "Für diese Ausführung ist kein Abbruch angefordert.",
             "Abgleich abrufen; nur ein angeforderter Abbruch wird bestätigt.",
         )
-    _abbruch_anwenden(instanz, ausf, daten)
+    _abbruch_oder_selbstende(instanz, ausf, daten)
     return None
+
+
+def _abbruch_oder_selbstende(instanz, ausf: WerkbankAusfuehrung, daten) -> None:
+    """KIPM-46: hat KI-PM den Abbruch selbst angefordert und Fred nicht geklickt, bleibt der
+    Auftrag blockiert; sonst Freds Abbruch. Für beide Bestätigungswege des Vertrags."""
+    if werkbank_lauf.selbstende(ausf) and not ausf.aktionen.filter(art="abbrechen").exists():
+        _selbstende_anwenden(instanz, ausf, daten)
+    else:
+        _abbruch_anwenden(instanz, ausf, daten)
+
+
+# --- KIPM-46: Abschluss mit Lücken beendet die Ausführung von selbst ---------------------------
+
+
+def _fehler(instanz, ausf, daten, op):
+    """Ein Fehler wie bisher; meldet er einen Abschluss mit Lücken für den ganzen Auftrag, fordert
+    KI-PM den Halt „abbrechen“ an (NEX-729 Punkt 3, Freds Entscheidung „a“ vom 01.12.2026): die
+    Werkbank bestätigt ihn wie jeden Abbruch, sobald nichts mehr läuft, und das Repo wird frei.
+    Wie bei einer Kontextänderung ohne Aktion des Owners; kein Klick in seinem Namen."""
+    werkbank_lauf._fehler(instanz, ausf, daten, op)
+    if (
+        daten.get("code") != SELBSTENDE_CODE
+        or daten.get("ausgang_unklar")
+        or daten.get("paket", "root") != "root"
+    ):
+        return None
+    akteur = dienst.Akteur.aus_bindung(instanz.bindung)
+    grund = "Abschluss mit Lücken: KI-PM beendet die Ausführung, damit das Repo frei wird."
+    # Merkmal vor dem Halt, denn halt_setzen speichert die Ausfuehrung; ein schon angeforderter
+    # Halt (etwa Freds Abbrechen) bleibt, wie er ist
+    if not ausf.halt_zweck and ausf.zustand in AUSFUEHRUNG_AKTIV:
+        ausf.bedarf = [*ausf.bedarf, {"typ": werkbank_lauf.SELBSTENDE, "offen": False}]
+        halt_setzen(akteur, ausf, "abbrechen", grund)
+    return None
+
+
+def _selbstende_anwenden(instanz, ausf: WerkbankAusfuehrung, daten) -> None:
+    """Der Abbruch, den KI-PM selbst angefordert hat, ist bestätigt: die Ausführung endet, der
+    Auftrag bleibt BLOCKIERT mit seinem Grund (anders als Freds Abbrechen, das Abgebrochen setzt).
+    Offener Bedarf wird geschlossen: ohne aktive Ausführung gibt es kein Weiterbauen mehr."""
+    a = Auftrag.objects.select_for_update().get(pk=ausf.auftrag_id)
+    aktionen_veralten(ausf)
+    ausf.bedarf = [{**b, "offen": False} for b in ausf.bedarf]
+    ausf.zustand = "abgebrochen"  # im Vertrag „abgebrochen“, nicht „abschluss_gemeldet“
+    ausf.halt_bestaetigt_am = timezone.now()
+    if a.zustand in (Auftrag.IN_ARBEIT, Auftrag.BLOCKIERT):
+        Auftrag.objects.filter(pk=a.pk).update(zustand=Auftrag.BLOCKIERT)
+    commits = ", ".join(daten.get("commits_bleiben", [])) or "keine"
+    werkbank_lauf._verlauf(
+        instanz,
+        ausf,
+        Meldung.FEHLER,
+        "Die Werkbank hat den Auftrag mit Lücken abgeschlossen (Grund siehe vorige Meldung). "
+        "Die Ausführung ist beendet, das Repo ist wieder frei; übernommene Commits bleiben: "
+        f"{commits}. Neuer Versuch: Auftrag neu schneiden und freigeben.",
+        "Ausführung beendet (Abschluss mit Lücken), Repo frei",
+    )
 
 
 def aktionen_fuer_abgleich(instanz, ausfuehrungen) -> list[dict]:
@@ -427,6 +487,7 @@ werkbank_lauf.EFFEKTE["aktion_angewendet"] = _aktion_angewendet
 werkbank_lauf.EFFEKTE["kontext_veraltet"] = _kontext_veraltet
 werkbank_lauf.EFFEKTE["halt_bestaetigt"] = _halt_bestaetigt
 werkbank_lauf.EFFEKTE["abbruch_bestaetigt"] = _abbruch_bestaetigt
+werkbank_lauf.EFFEKTE["fehler"] = _fehler  # KIPM-46; der Handler ist schon eingetragen
 for _art in (
     "antwort_angewendet",
     "aktion_angewendet",
