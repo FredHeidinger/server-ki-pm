@@ -130,15 +130,7 @@
   {% endif %}
 
   {% if w.aktiv %}
-  <div class="knopfzeile">
-    {% if w.halt_moeglich %}
-    <form method="post" action="{% url 'ausfuehrung_aktion' ausfuehrung_id=ausf.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="art" value="bearbeitung_beenden"><input type="hidden" name="erwartet" value="{{ ausf.zustand }}"><button type="submit" class="knopf zweit klein">Bearbeitung ändern</button></form>
-    <form method="post" action="{% url 'ausfuehrung_aktion' ausfuehrung_id=ausf.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="art" value="abbrechen"><input type="hidden" name="erwartet" value="{{ ausf.zustand }}"><button type="submit" class="knopf zweit klein gefahr">Abbrechen</button></form>
-    {% else %}
-    <span class="knopf zweit klein" aria-disabled="true">Bearbeitung ändern – nicht möglich</span> <span class="knopf zweit klein" aria-disabled="true">Abbrechen – nicht möglich</span> <span class="gedaempft klein">{{ w.halt_grund }}</span>
-    {% endif %}
-  </div>
-  <p class="gedaempft klein">Beides hält die Werkbank erst an: „angefordert“ heißt noch nicht „bestätigt“. Erst nach dem bestätigten Stillstand geht der Auftrag in den Entwurf beziehungsweise wird abgebrochen. Bereits integrierte Commits bleiben bestehen.</p>
+  <p class="gedaempft klein">„Bearbeitung ändern“ und „Abbrechen“ stehen oben unter „Weitere Aktionen“. Beides hält die Werkbank erst an: „angefordert“ heißt noch nicht „bestätigt“. Erst nach dem bestätigten Stillstand geht der Auftrag in den Entwurf beziehungsweise wird abgebrochen. Bereits integrierte Commits bleiben bestehen.</p>
   {% endif %}
   {% endif %}
 </section>

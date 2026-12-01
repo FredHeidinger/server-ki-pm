@@ -254,7 +254,8 @@ def test_pausieren_schaltet_projekt_tot_und_fortsetzen_holt_es_zurueck(
     assert WerkbankProjektbindung.objects.filter(instanz=w_instanz, projekt=projekt).exists()
     karte = html.split(f'<p class="eintragtitel">{w_instanz.name}')[1].split("</li>")[0]
     zeile = karte.split(f"{projekt.name}: ")[1].split("</div>")[0]
-    assert "pausiert" in zeile and "Fortsetzen" in zeile
+    # KIPM-45: ein Weg je Aktion; fortgesetzt wird über das Häkchen „Erlaubte Projekte“.
+    assert "pausiert" in zeile and "Erlaubte Projekte" in zeile and "<button" not in zeile
     assert Ereignis.objects.filter(ereignis="Werkbank: Projekt pausiert").exists()
     _pause(owner_client, w_instanz, projekt, "fortsetzen")
     assert werkbank.projekt_erlaubt(w_instanz, projekt)
@@ -266,7 +267,8 @@ def test_letztes_projekt_laesst_sich_nicht_pausieren(owner_client, akteur, w_ins
         werkbank.projekt_pausieren(akteur, w_instanz, projekt, pausiert=True)
     karte = _karte(owner_client, w_instanz)
     zeile = karte.split(f"{projekt.name}: ")[1].split("</div>")[0]
-    assert "disabled" in zeile and "Abschalten" in zeile  # abgeschaltet mit Grund
+    assert "Pausieren" not in zeile  # KIPM-45: pausiert wird nur über „Erlaubte Projekte“
+    assert "Die ganze Werkbank stoppt „Abschalten“" in karte
 
 
 def test_pausieren_nicht_waehrend_einer_laufenden_ausfuehrung(

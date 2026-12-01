@@ -10,15 +10,16 @@
     <summary>Weitere Aktionen</summary>
     <div class="weitere-liste">
       {% if darf_verschieben %}{% if verschieben_gesperrt %}<p><span class="knopf zweit klein" aria-disabled="true">Verschieben – nicht möglich</span> <span class="gedaempft klein">{{ verschieben_gesperrt }}</span></p>{% else %}<p><a class="knopf zweit klein" href="{% url 'verschieben' %}?auftrag={{ auftrag.pk }}&amp;zurueck={{ request.path|urlencode }}">Verschieben</a></p>{% endif %}{% endif %}
-      {% if bearbeitbar %}<p><a class="knopf zweit klein" href="{% url 'auftrag_bearbeiten' auftrag_id=auftrag.pk %}">Bearbeiten</a></p>
-      <div>{% include "steuerung/faellig_form.html" with a=auftrag ort="kopf" %}<p class="gedaempft klein">Ab diesem Tag steht er oben in „Wartet auf dich“. Der Termin ändert weder Revision noch Freigabe.</p></div>{% endif %}
+      {% if bearbeitbar %}<p><a class="knopf zweit klein" href="{% url 'auftrag_bearbeiten' auftrag_id=auftrag.pk %}">Bearbeiten</a></p>{% endif %}
+      {% if not auftrag.ist_endzustand %}<div>{% include "steuerung/faellig_form.html" with a=auftrag ort="kopf" %}<p class="gedaempft klein">Ab diesem Tag steht er oben in „Wartet auf dich“. Der Termin ändert weder Revision noch Freigabe.</p></div>{% endif %}
       {% for a in weitere_aktionen %}
         {% if a.erlaubt %}
         <form method="post" action="{% url 'auftrag_aktion' auftrag_id=auftrag.pk aktion=a.name %}" class="aktion">
           {% csrf_token %}
           <input type="hidden" name="zurueck" value="{{ zurueck }}">
+          {% if a.erwartet %}<input type="hidden" name="erwartet" value="{{ a.erwartet }}">{% endif %}
           {% if a.begruendung %}<label>Begründung für „{{ a.text }}“<br><textarea name="grund" rows="2" required></textarea></label>{% endif %}
-          <button type="submit" class="knopf zweit klein{% if a.gefahr %} gefahr{% endif %}">{{ a.text }}</button>
+          <button type="submit" class="knopf zweit klein{% if a.gefahr %} gefahr{% endif %}">{{ a.text }}</button>{% if a.hinweis %} <span class="gedaempft klein">{{ a.hinweis }}</span>{% endif %}
         </form>
         {% else %}
         <p><span class="knopf zweit klein" aria-disabled="true">{{ a.text }} – nicht möglich</span> <span class="gedaempft klein">{{ a.grund }}</span></p>

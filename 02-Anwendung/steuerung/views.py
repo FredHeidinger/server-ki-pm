@@ -761,7 +761,7 @@ def _aktionen(auftrag: Auftrag) -> tuple[list[dict], bool, list]:
     offen = [p.text for p in pruefpunkte if not p.erfuellt]
     aktionen: list[dict] = []
 
-    def a(name, text, erlaubt=True, grund="", gefahr=False, begruendung=False):
+    def a(name, text, erlaubt=True, grund="", gefahr=False, begruendung=False, **mehr):
         aktionen.append(
             {
                 "name": name,
@@ -770,6 +770,7 @@ def _aktionen(auftrag: Auftrag) -> tuple[list[dict], bool, list]:
                 "grund": grund,
                 "gefahr": gefahr,
                 "begruendung": begruendung,
+                **mehr,
             }
         )
 
@@ -779,19 +780,25 @@ def _aktionen(auftrag: Auftrag) -> tuple[list[dict], bool, list]:
     if z == Auftrag.FREIGEGEBEN:
         a("selbst", "Ich bearbeite das selbst")
         a("zuruecknehmen", "Freigabe zurücknehmen")
-    if z in Auftrag.BEARBEITER_ZUSTAENDE:
-        a("unklar", "Bearbeitung ist unklar", gefahr=True, begruendung=True)
-    if not auftrag.ist_endzustand:
-        a("abbrechen", "Abbrechen", gefahr=True, begruendung=True)
+    ausf = views_werkbank.aktive_ausfuehrung(auftrag)
+    if ausf is not None:
+        # KIPM-45: Läuft eine Werkbank, gehen „Bearbeitung ändern“ und „Abbrechen“ über denselben
+        # Platz wie bei Chat-Aufträgen; sie halten zuerst die Werkbank an (auftrag_aktion).
+        halt = views_werkbank.halt_grund(ausf)
+        hinweis = "Hält zuerst die Werkbank an; erst nach ihrer Bestätigung gilt es."
+        mit = {"erwartet": ausf.zustand, "hinweis": hinweis}
+        a("unklar", "Bearbeitung ändern", not halt, halt, **mit)
+        a("abbrechen", "Abbrechen", not halt, halt, gefahr=True, **mit)
+        bearbeitbar = False
+    else:
+        if z in Auftrag.BEARBEITER_ZUSTAENDE:
+            a("unklar", "Bearbeitung ist unklar", gefahr=True, begruendung=True)
+        if not auftrag.ist_endzustand:
+            a("abbrechen", "Abbrechen", gefahr=True, begruendung=True)
     if auftrag.ausfuehrungsweg == Auftrag.WEG_WERKBANK:
-        aktiv = dienst._werkbank_aktiv(auftrag)
         for x in aktionen:
             if x["name"] == "selbst":
                 x.update(erlaubt=False, grund="Der Auftrag ist einer Werkbank zugewiesen.")
-            elif aktiv and x["name"] in ("unklar", "abbrechen"):
-                x.update(erlaubt=False, grund="Läuft auf einer Werkbank: unten bei „Ausführung“.")
-        if aktiv:
-            bearbeitbar = False
     return aktionen, bearbeitbar, pruefpunkte
 
 
@@ -1073,14 +1080,34 @@ def verschieben_ergebnis(request: HttpRequest) -> HttpResponse:
     return render(request, "steuerung/verschieben_ergebnis.html", {"ergebnis": ergebnis})
 
 
+WERKBANK_HALT = {"abbrechen": "abbrechen", "unklar": "bearbeitung_beenden"}
+
+
 @login_required
 @require_POST
 def auftrag_aktion(request: HttpRequest, auftrag_id: int, aktion: str) -> HttpResponse:
     auftrag = _auftrag_oder_404(auftrag_id)
     akteur = _akteur(request)
     grund = request.POST.get("grund", "")
+    ausf = views_werkbank.aktive_ausfuehrung(auftrag) if aktion in WERKBANK_HALT else None
     try:
-        if aktion == "freigeben":
+        if ausf is not None:
+            # Läuft eine Werkbank, hält derselbe Knopf zuerst sie an (KIPM-45).
+            werkbank.aktion_erstellen(
+                akteur,
+                ausf,
+                WERKBANK_HALT[aktion],
+                erwartet_zustand=request.POST.get("erwartet") or None,
+            )
+            messages.success(
+                request,
+                "Abbruch angefordert. Die Werkbank hält zuerst an; danach ist der Auftrag "
+                "abgebrochen."
+                if aktion == "abbrechen"
+                else "Halt angefordert. Die Werkbank hält zuerst an; danach ist der Auftrag "
+                "wieder Entwurf.",
+            )
+        elif aktion == "freigeben":
             dienst.auftrag_freigeben(akteur, auftrag)
             messages.success(
                 request, f"{auftrag.nummer} ist freigegeben (Revision {auftrag.revision_nr})."

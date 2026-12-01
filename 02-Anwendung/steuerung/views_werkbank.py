@@ -287,6 +287,22 @@ def auftrag_daten(auftrag: Auftrag) -> dict | None:
     return daten
 
 
+def aktive_ausfuehrung(auftrag: Auftrag) -> WerkbankAusfuehrung | None:
+    """Die laufende Werkbank-Ausführung des Auftrags, sonst None."""
+    return auftrag.ausfuehrungen.filter(zustand__in=AUSFUEHRUNG_AKTIV).order_by("-id").first()
+
+
+def halt_grund(ausf: WerkbankAusfuehrung) -> str:
+    """Warum „Bearbeitung ändern“ und „Abbrechen“ gerade nicht gehen; leer, wenn sie gehen."""
+    if ausf.zustand not in AUSFUEHRUNG_AKTIV:
+        return "Die Ausführung ist beendet."
+    if ausf.zustand in ("abschluss_gemeldet", "abgeschlossen"):
+        return "Der Abschluss ist schon gespeichert."
+    if ausf.halt_zweck:
+        return "Es ist schon ein Halt angefordert; er wartet auf die Bestätigung der Werkbank."
+    return ""
+
+
 def _ausfuehrung_daten(ausf: WerkbankAusfuehrung) -> dict:
     pakete = werkbank_lauf.bauplan(ausf)
     autorisiert = WerkbankOperation.objects.filter(ausfuehrung=ausf, art="schritt")
@@ -324,15 +340,7 @@ def _ausfuehrung_daten(ausf: WerkbankAusfuehrung) -> dict:
         for p in ausf.pakete
         if p.get("integration")
     ]
-    haelt = ausf.halt_zweck != ""
-    abgeschlossen = ausf.zustand in ("abschluss_gemeldet", "abgeschlossen")
-    grund_halt = ""
-    if ausf.zustand not in AUSFUEHRUNG_AKTIV:
-        grund_halt = "Die Ausführung ist beendet."
-    elif abgeschlossen:
-        grund_halt = "Der Abschluss ist schon gespeichert."
-    elif haelt:
-        grund_halt = "Es ist schon ein Halt angefordert."
+    grund_halt = halt_grund(ausf)
     return {
         "zustand_text": ZUSTAND_TEXT.get(ausf.zustand, ausf.zustand),
         "pakete": pakete,

@@ -1888,6 +1888,12 @@ def verschiebeziele(akteur: Akteur) -> list[dict]:
 
 def verschieben_gesperrt(auftrag: Auftrag) -> str:
     """Warum dieser Eintrag gerade nicht verschoben werden kann, mit dem nächsten Schritt."""
+    if _werkbank_aktiv(auftrag):
+        return (
+            f"{auftrag.nummer} läuft auf einer KI-Werkbank und wird nicht verschoben. Zuerst "
+            "„Weitere Aktionen“ → „Bearbeitung ändern“ oder „Abbrechen“; nach dem bestätigten "
+            "Halt erneut verschieben."
+        )
     if auftrag.zustand != Auftrag.IN_ARBEIT:
         return ""
     return (

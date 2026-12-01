@@ -253,7 +253,8 @@ def test_abbruch_zeigt_angefordert_nicht_bestaetigt(client, owner_client, w_ausf
 
 def test_alte_aktionen_sind_bei_laufender_werkbank_abgeschaltet(owner_client, w_ausfuehrung):
     html = seite(owner_client, "auftrag_detail", auftrag_id=w_ausfuehrung.auftrag_id)
-    assert "Läuft auf einer Werkbank" in html
+    # KIPM-45: Statt abgeschalteter Doppelknöpfe hält derselbe Knopf die Werkbank an.
+    assert "Abbrechen – nicht möglich" not in html and "Hält zuerst die Werkbank an" in html
     assert "In Arbeit auf einer KI-Werkbank" in html
 
 
