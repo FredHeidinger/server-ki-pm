@@ -830,6 +830,49 @@ def automatisch_zuweisen(akteur: dienst.Akteur, auftrag: Auftrag) -> WerkbankZuw
     return zuweisung
 
 
+def automatik_nachholen(instanz: WerkbankInstanz) -> list[str]:
+    """Freds Frage vom 02.12.2026 (NEX-712/714/724): die Automatik wirkte nur im Moment der
+    Freigabe. Ein Auftrag, der vorher freigegeben wurde, blieb für immer ein Chat-Auftrag, obwohl
+    die Automatik seines Arbeitsorts inzwischen an war. Der Abgleich dieser Werkbank holt die
+    Zuweisung nach: nur freigegebene, nie übernommene Chat-Aufträge, deren Automatik-Ziel genau
+    diese Werkbank ist (``automatik_ziel`` prüft W1, Menschenschritt und Erreichbarkeit). Mit
+    Kontextbindung und Verlauf wie bei der Freigabe. Rückgabe: die Nummern der zugewiesenen."""
+    if instanz.bindung is None:
+        return []
+    kandidaten = Auftrag.objects.filter(
+        projekt__in=instanz.erlaubte_projekte.filter(aktiv=True),
+        zustand=Auftrag.FREIGEGEBEN,
+        ausfuehrungsweg=Auftrag.WEG_CHAT,
+        chat_delegation__isnull=True,
+        bearbeiter_bindung__isnull=True,
+        bearbeiter_benutzer__isnull=True,
+        projekt__werkbankbindungen__instanz=instanz,
+        projekt__werkbankbindungen__automatisch_zuweisen=True,
+    ).distinct()
+    nummern = []
+    for kandidat in kandidaten:
+        with transaction.atomic():
+            a = Auftrag.objects.select_for_update().select_related("projekt").get(pk=kandidat.pk)
+            if (
+                a.zustand != Auftrag.FREIGEGEBEN
+                or a.hat_bearbeiter
+                or a.ausfuehrungsweg != Auftrag.WEG_CHAT
+            ):
+                continue
+            ziel = automatik_ziel(a)
+            if ziel is None or ziel.instanz_id != instanz.pk:
+                continue
+            akteur = dienst.Akteur.aus_bindung(instanz.bindung, a.projekt)
+            zuweisung = automatisch_zuweisen(akteur, a)
+            if zuweisung is None:
+                continue
+            kontext_binden(a)
+            zuweisung.ereignis.ereignis = "Werkbank automatisch zugewiesen (nachgeholt)"
+            zuweisung.ereignis.save(update_fields=["ereignis"])
+            nummern.append(a.nummer)
+    return nummern
+
+
 def zuweisung_aufheben(akteur: dienst.Akteur, auftrag: Auftrag) -> None:
     """Das Ausführungsziel wieder entfernen (nur der Owner), solange nie eine Ausführung
     begonnen hat; der Auftrag geht zurück in den Entwurf und wird wieder ein Chat-Auftrag."""
@@ -1471,6 +1514,8 @@ def abgleich_seite(
     ``seite.groesse`` ist die größte Listenlänge der Seite. Aktionen und Konflikte füllen WP6/WP7;
     bis dahin sind sie leer. Aufträge ohne Inhaltsrevision (nie freigegeben) fehlen."""
     pos = _cursor_lesen(cursor)
+    if cursor is None:
+        automatik_nachholen(instanz)  # 02.12.2026: früher freigegebene Aufträge mit Automatik
     erlaubt = instanz.erlaubte_projekte.filter(aktiv=True)
     offen = ~Q(auftrag__zustand__in=Auftrag.ENDZUSTAENDE) | Q(
         auftrag__ausfuehrungen__zustand__in=AUSFUEHRUNG_AKTIV

@@ -225,3 +225,51 @@ def test_w1_auftrag_wird_nicht_automatisch_zugewiesen(akteur, projekt, automatik
     a = arbeitspaket(akteur, projekt)
     a.chat_delegation_id = 4711  # nur gelesen, nicht gespeichert
     assert werkbank.automatik_ziel(a) is None
+
+
+# --- Nachholen (02.12.2026, Freds Frage „warum holt sich die Werkbank keine Nexus-Aufträge?“) -------
+# NEX-712/714/724 waren freigegeben, bevor die Automatik an war; die Zuweisung geschah nur im Moment
+# der Freigabe, danach nie mehr. Erwartung: der Abgleich der Werkbank holt die Zuweisung für
+# freigegebene, nie übernommene Chat-Aufträge ihres Ziels nach -- genau einmal, mit Kontextbindung
+# und Verlauf; übernommene, W1-, Menschenschritt- und fremd zielende Aufträge bleiben unberührt.
+
+NACHGEHOLT = "Werkbank automatisch zugewiesen (nachgeholt)"
+
+
+def test_abgleich_holt_die_zuweisung_frueher_freigegebener_auftraege_nach(
+    akteur, projekt, w_instanz, w_pbindung
+):
+    a = arbeitspaket(akteur, projekt)
+    dienst.auftrag_freigeben(akteur, a)
+    assert _bleibt_chat(a)  # Automatik war bei der Freigabe noch aus
+    werkbank.automatik_setzen(akteur, w_pbindung, an=True)
+    werkbank.abgleich_seite(w_instanz)
+    assert _zugewiesen_an(a, w_pbindung)
+    assert Ereignis.objects.filter(ereignis=NACHGEHOLT, objekt_kennung=a.nummer).count() == 1
+    werkbank.abgleich_seite(w_instanz)
+    assert WerkbankZuweisung.objects.filter(auftrag=a).count() == 1
+    assert Ereignis.objects.filter(ereignis=NACHGEHOLT, objekt_kennung=a.nummer).count() == 1
+
+
+def test_nachholen_laesst_uebernommene_und_menschenschritt_auftraege_in_ruhe(
+    akteur, projekt, pc, w_instanz, w_pbindung
+):
+    uebernommen = arbeitspaket(akteur, projekt)
+    dienst.auftrag_freigeben(akteur, uebernommen)
+    Auftrag.objects.filter(pk=uebernommen.pk).update(
+        zustand=Auftrag.IN_ARBEIT, bearbeiter_bindung=pc
+    )
+    mensch = arbeitspaket(akteur, projekt, titel="Zweiter Auftrag", umfang="docs/**")
+    dienst.auftrag_freigeben(akteur, mensch)
+    Auftrag.objects.filter(pk=mensch.pk).update(nur_mensch=True)
+    werkbank.automatik_setzen(akteur, w_pbindung, an=True)
+    werkbank.abgleich_seite(w_instanz)
+    assert _bleibt_chat(uebernommen)
+    assert _bleibt_chat(mensch)
+
+
+def test_ohne_automatik_holt_der_abgleich_nichts_nach(akteur, projekt, w_instanz, w_pbindung):
+    a = arbeitspaket(akteur, projekt)
+    dienst.auftrag_freigeben(akteur, a)
+    werkbank.abgleich_seite(w_instanz)
+    assert _bleibt_chat(a)
