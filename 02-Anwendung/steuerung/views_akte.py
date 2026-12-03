@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils.timezone import now as timezone_now
 from django.views.decorators.http import require_POST
 
-from . import abgleich, ablage, akte, auftragsaktionen, dienst, stufenregeln
+from . import abgleich, ablage, akte, auftragsaktionen, dienst, stufenregeln, wissensgraph
 from .forms import (
     ArbeitsortForm,
     EntscheidungEintragForm,
@@ -159,23 +159,60 @@ def wissen(request: HttpRequest, kennung: str) -> HttpResponse:
     """Entscheidungen, Texte und Links; alles lesen die Chats des Projekts ohne Freigabe."""
     projekt = _projekt(kennung)
     zeigen_archiv = request.GET.get("archiv") == "1"
+    beziehungen = wissensgraph.beziehungen_fuer_anzeige(projekt)
     gruppen: dict[str, list] = {"text": [], "link": [], "datei": []}
     for u in projekt.unterlagen.filter(archiviert=zeigen_archiv).prefetch_related("versionen"):
         fassungen = sorted(u.versionen.all(), key=lambda v: -v.nummer)
-        zeile = {"u": u, "v": fassungen[0] if fassungen else None, "fassungen": len(fassungen)}
+        zeile = {
+            "u": u,
+            "v": fassungen[0] if fassungen else None,
+            "fassungen": len(fassungen),
+            "wissenszeilen": beziehungen.get(u.kennung, []),
+        }
         gruppen[u.art if u.art in (Unterlage.TEXT, Unterlage.DATEI) else "link"].append(zeile)
+    entscheidungen = [] if zeigen_archiv else list(akte.entscheidungen_des_projekts(projekt))
+    for e in entscheidungen:
+        e.wissenszeilen = beziehungen.get(e.nummer, [])
     return render(
         request,
         "steuerung/akte_wissen.html",
         _kontext(
             projekt,
             "wissen",
-            entscheidungen=[] if zeigen_archiv else akte.entscheidungen_des_projekts(projekt),
+            entscheidungen=entscheidungen,
+            arbeitsorte=projekt.arbeitsorte.filter(bestaetigt=True).order_by("kennung"),
             texte=gruppen["text"],
             links=gruppen["link"],
             dateien=gruppen["datei"],
             zeigen_archiv=zeigen_archiv,
         ),
+    )
+
+
+@login_required
+def was_gilt(request: HttpRequest, kennung: str, ort: str) -> HttpResponse:
+    """Wissensgraph: was an einem Arbeitsort gilt, ohne ersetzte Einträge."""
+    projekt = _projekt(kennung)
+    arbeitsort = get_object_or_404(projekt.arbeitsorte, kennung=ort)
+    anlass = request.GET.get("anlass") or None
+    if anlass not in (None, *wissensgraph.ANLAESSE):
+        anlass = None
+    eingabe = [*request.GET.getlist("pfad"), *request.GET.get("pfad_text", "").splitlines()]
+    pfade = [p.strip() for p in eingabe if p.strip()]
+    try:
+        stand = wissensgraph.was_gilt(
+            _akteur(request), projekt, arbeitsort=arbeitsort, pfade=pfade, anlass=anlass
+        )
+    except dienst.KeinZugriff as fehler:
+        raise Http404 from fehler
+    except dienst.DienstFehler as fehler:
+        messages.error(request, str(fehler))
+        stand = wissensgraph.was_gilt(_akteur(request), projekt, arbeitsort=arbeitsort)
+        pfade = []
+    return render(
+        request,
+        "steuerung/akte_was_gilt.html",
+        _kontext(projekt, "wissen", ort=arbeitsort, stand=stand, pfade_text=chr(10).join(pfade)),
     )
 
 

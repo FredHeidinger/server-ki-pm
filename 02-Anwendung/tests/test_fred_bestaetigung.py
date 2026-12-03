@@ -8,7 +8,7 @@ from django.core import serializers
 from django.test import Client
 from django.urls import get_resolver, reverse
 
-from steuerung import api, dienst, lieferungen, mcp
+from steuerung import api, dienst, lieferungen, mcp, wissensgraph
 from steuerung.models import AnfrageKennung, Auftrag, ChatBindung, Ereignis, Modul
 from tests.conftest import arbeitspaket
 from tests.test_mcp import _werkzeug
@@ -33,6 +33,7 @@ LESEN = {
     "kipm_verlauf",
     "kipm_unterlage_lesen",
     "kipm_entscheidungen",
+    "kipm_was_gilt",
     "kipm_meilensteine",
     "kipm_verschiebeziele",
     "kipm_verschieben_pruefen",
@@ -82,6 +83,8 @@ AENDERND = {
     "kipm_meilenstein_anlegen",
     "kipm_meilenstein_aendern",
     "kipm_verschieben",
+    "kipm_wissenskante_setzen",
+    "kipm_wissenskante_aufheben",
 }
 
 
@@ -154,6 +157,9 @@ def bestand(client, akteur, projekt, bindung, pc_zugang):
     text = rufe("kipm_text_anlegen", titel="Notiz", text="Inhalt")["unterlage"]
     entscheidung = rufe("kipm_entscheidung_eintragen", entscheidung="Es gilt.")["entscheidung"]
     meilenstein = rufe("kipm_meilenstein_anlegen", name="Erste Version")["meilenstein"]
+    kante = wissensgraph.kante_setzen(
+        akteur, projekt, quelle=entscheidung["nummer"], art="gilt_fuer", pfad="docs/"
+    )
     projekt.refresh_from_db()
     verschieben = {
         "eintraege": [
@@ -226,6 +232,8 @@ def bestand(client, akteur, projekt, bindung, pc_zugang):
             "stand": entscheidung["stand"],
             "text": "Es gilt anders.",
         },
+        "kipm_wissenskante_setzen": {"quelle": entscheidung["nummer"], "art": "gilt_fuer"},
+        "kipm_wissenskante_aufheben": {"kante": f"K-{kante.pk}"},
         "kipm_meilenstein_anlegen": {"name": "Zweite Version"},
         "kipm_meilenstein_aendern": {
             "meilenstein": meilenstein["nummer"],

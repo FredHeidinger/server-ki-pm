@@ -119,6 +119,10 @@ def test_mcp_kennt_nur_die_schlanken_werkzeuge():
         "kipm_verlauf",
         "kipm_unterlage_lesen",
         "kipm_entscheidungen",
+        # E-421: Wissensgraph statt aller Entscheidungen vor dem Zuschnitt.
+        "kipm_was_gilt",
+        "kipm_wissenskante_setzen",
+        "kipm_wissenskante_aufheben",
         "kipm_entscheidung_eintragen",
         "kipm_entscheidung_aendern",
         "kipm_entscheidung_fragen",

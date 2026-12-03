@@ -14,7 +14,7 @@ from django.core.exceptions import SuspiciousOperation
 from django.http import HttpRequest, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
-from . import dienst, werkbank, werkbank_projektdaten, werkbank_vertrag
+from . import dienst, werkbank, werkbank_projektdaten, werkbank_schreibregeln, werkbank_vertrag
 
 logger = logging.getLogger(__name__)
 
@@ -203,3 +203,18 @@ def projektdaten(request: HttpRequest, instanz) -> JsonResponse:
             vertrag=request.kipm_vertrag,
         )
     )
+
+
+@werkbank_ansicht("POST")
+def schreibregeln_melden(request: HttpRequest, instanz) -> JsonResponse:
+    """Schreibregeln der Werkbank (``vertrag/kipm-werkbank-schreibregeln-1``), nur unter Fassung 2.
+    Vollständiger Stand ohne ``operation_id``: ein gleicher Stand ändert nichts."""
+    if request.kipm_vertrag != werkbank_vertrag.VERTRAG_2:
+        raise werkbank.WerkbankFehler(
+            426,
+            "VERTRAG_INKOMPATIBEL",
+            f"Schreibregeln gibt es nur unter {werkbank_vertrag.VERTRAG_2}.",
+            f"Mit {werkbank_vertrag.VERTRAG_2} melden.",
+            {"erwartet": werkbank_vertrag.VERTRAG_2, "erhalten": request.kipm_vertrag},
+        )
+    return _antwort(werkbank_schreibregeln.melden(instanz, _roh(request)))

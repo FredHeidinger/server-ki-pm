@@ -1402,6 +1402,11 @@ def freigabepruefung(auftrag: Auftrag) -> list[Pruefpunkt]:
         )
     else:
         punkte.append(Pruefpunkt(True, "Keine Überschneidung mit laufenden Aufträgen"))
+    from . import werkbank_schreibregeln  # KIPM-48: nur für Aufträge an eine Werkbank mit Regeln
+
+    werkbankpunkt = werkbank_schreibregeln.pruefpunkt(auftrag, rev)
+    if werkbankpunkt is not None:
+        punkte.append(werkbankpunkt)
     punkte.extend(
         Pruefpunkt(False, text, "Die Zuordnung des Kriteriums vor der Freigabe klären.")
         for text in auftragsregeln.kriterien_fehler(auftrag, rev)

@@ -12,7 +12,7 @@ Assistent nur auf Freds Anweisung im Chat; eine Nutzerabnahme gibt es nicht.
 
 import json
 import uuid
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from django.http import HttpRequest, HttpResponse, JsonResponse, QueryDict
 from django.urls import resolve, reverse
@@ -103,6 +103,11 @@ ANWEISUNGEN = (
     "Lieferkette, lehnt KI-PM ab und nennt sie; erst nach Freds Ja mit "
     "lieferketten_bestaetigt=true wiederholen. Verwaiste Bedarfe bindet der Manager mit "
     "kipm_lieferbedarf_festlegen neu. "
+    "Vor dem Anlegen oder Neuschneiden eines Auftrags liest du kipm_was_gilt mit Arbeitsort, "
+    "geplantem Schreibumfang (pfade) und anlass=zuschnitt: Es liefert nur das gültige, "
+    "eingeordnete Wissen und die Schreibregeln der Werkbank; dafür brauchst du nicht alle "
+    "Entscheidungen. Kanten des Wissensgraphs setzt du nach Freds Ja mit "
+    "kipm_wissenskante_setzen (gilt_fuer, ersetzt, praezisiert). "
     "Lies im Projektkontext den Projekttext Auftragsregeln mit Kennung und Stand. Bei Planung "
     "und Freigabe gib für jedes Kriterium erfuellbar_durch an: eigen, auftrag:<Nummer> oder fred. "
     "Für einen Lieferauftrag brauchst du einen Vorgänger oder konkret geplanten Lieferbedarf. "
@@ -850,6 +855,49 @@ WERKZEUGE = [
         [],
     ),
     (
+        "kipm_was_gilt",
+        "Wissensgraph: gültiges, eingeordnetes Wissen (Entscheidungen E-n, Texte U-n) für einen "
+        "Arbeitsort oder ein Modul, optional nur für bestimmte Pfade und einen Anlass; ersetzte "
+        "Einträge fehlen. Enthält die Schreibregeln der Werkbank des Arbeitsorts und zählt "
+        "Einträge ohne Einordnung. Vor dem Anlegen eines Auftrags mit anlass=zuschnitt lesen",
+        {
+            "arbeitsort": {"type": "string", "description": "Arbeitsort-Kennung"},
+            "modul": {"type": "string", "description": "Modulkennung"},
+            "pfade": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Geplanter Schreibumfang, repo-relativ (z. B. src/, PLAYBOOK.md)",
+            },
+            "anlass": {"type": "string", "enum": ["immer", "zuschnitt", "bearbeitung"]},
+        },
+        [],
+    ),
+    (
+        "kipm_wissenskante_setzen",
+        "Kante im Wissensgraph setzen: quelle (E-n oder U-n) gilt_fuer einen Ausschnitt (modul "
+        "oder arbeitsort, pfad: leer = überall, / = Dateien im Repo-Stamm, ordner/ oder Datei; "
+        "anlass; nur_werkbank) oder ersetzt/praezisiert ein ziel (E-n/U-n). regel ist die "
+        "Kurzfassung, die kipm_was_gilt zeigt. Nur nach Freds Ja",
+        {
+            "quelle": {"type": "string", "description": "E-n oder U-n"},
+            "art": {"type": "string", "enum": ["gilt_fuer", "ersetzt", "praezisiert"]},
+            "modul": {"type": "string", "description": "Modulkennung"},
+            "arbeitsort": {"type": "string", "description": "Arbeitsort-Kennung"},
+            "pfad": _TEXT,
+            "anlass": {"type": "string", "enum": ["immer", "zuschnitt", "bearbeitung"]},
+            "nur_werkbank": {"type": "boolean"},
+            "ziel": {"type": "string", "description": "E-n oder U-n (bei ersetzt, praezisiert)"},
+            "regel": _TEXT,
+        },
+        ["quelle", "art"],
+    ),
+    (
+        "kipm_wissenskante_aufheben",
+        "Kante im Wissensgraph aufheben (bleibt im Verlauf). Nur nach Freds Ja",
+        {"kante": {"type": "string", "description": "K-n aus kipm_was_gilt"}},
+        ["kante"],
+    ),
+    (
         "kipm_projektakte",
         "Projektprofil mit profil_revision und Übersicht der Texte und Links des Projekts",
         {},
@@ -1105,6 +1153,7 @@ _NUR_LESEN = frozenset(
         "kipm_verlauf",
         "kipm_unterlage_lesen",
         "kipm_entscheidungen",
+        "kipm_was_gilt",
         "kipm_meilensteine",
         "kipm_verschiebeziele",
         "kipm_verschieben_pruefen",
@@ -1392,6 +1441,15 @@ def werkzeug_ausfuehren(schluessel: str, request: HttpRequest, name: str, a: dic
             f"{pfad}?revision={revision}&zielbindung_id={ziel}"
             f"&unbeaufsichtigt={str(unbeaufsichtigt).lower()}"
         )
+    if name == "kipm_was_gilt":
+        abfrage = [(k, a[k]) for k in ("arbeitsort", "modul", "anlass") if a.get(k)]
+        abfrage += [("pfad", str(p)) for p in (a.get("pfade") or [])]
+        return rufe(reverse("api_was_gilt") + "?" + urlencode(abfrage))
+    if name == "kipm_wissenskante_setzen":
+        felder = ("quelle", "art", "modul", "arbeitsort", "pfad", "anlass", "nur_werkbank")
+        return rufe(reverse("api_wissenskante"), _felder(a, (*felder, "ziel", "regel")))
+    if name == "kipm_wissenskante_aufheben":
+        return rufe(reverse("api_wissenskante_aufheben"), _felder(a, ("kante",)))
     if name == "kipm_regelpruefung":
         return rufe(reverse("api_regelpruefung"))
     if name == "kipm_projektakte":

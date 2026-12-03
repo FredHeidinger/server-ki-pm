@@ -1134,6 +1134,72 @@ class Unterlagenzuordnung(models.Model):
         ]
 
 
+class Wissenskante(models.Model):
+    """Kante im Wissensgraph (Freds Ja vom 03.12.2026): Eine Entscheidung oder ein Text gilt für
+    einen Ausschnitt des Projekts, ersetzt oder präzisiert einen anderen Eintrag. Regeln nur in
+    ``steuerung/wissensgraph.py``; eine aufgehobene Kante bleibt mit ``aufgehoben_am`` stehen."""
+
+    GILT_FUER, ERSETZT, PRAEZISIERT = "gilt_fuer", "ersetzt", "praezisiert"
+    ARTEN = [(GILT_FUER, "gilt für"), (ERSETZT, "ersetzt"), (PRAEZISIERT, "präzisiert")]
+    IMMER, ZUSCHNITT, BEARBEITUNG = "immer", "zuschnitt", "bearbeitung"
+    ANLAESSE = [
+        (IMMER, "immer"),
+        (ZUSCHNITT, "beim Anlegen und Schneiden eines Auftrags"),
+        (BEARBEITUNG, "beim Bearbeiten eines Auftrags"),
+    ]
+
+    projekt = models.ForeignKey(Projekt, on_delete=models.PROTECT, related_name="wissenskanten")
+    art = models.CharField(max_length=16, choices=ARTEN)
+    entscheidung = models.ForeignKey(
+        Entscheidung, null=True, blank=True, on_delete=models.PROTECT, related_name="kanten"
+    )
+    unterlage = models.ForeignKey(
+        Unterlage, null=True, blank=True, on_delete=models.PROTECT, related_name="kanten"
+    )
+    modul = models.ForeignKey(
+        Modul, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    arbeitsort = models.ForeignKey(
+        Arbeitsort, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    pfad = models.CharField(max_length=300, blank=True)
+    anlass = models.CharField(max_length=16, choices=ANLAESSE, default=IMMER)
+    nur_werkbank = models.BooleanField(default=False)
+    ziel_entscheidung = models.ForeignKey(
+        Entscheidung, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    ziel_unterlage = models.ForeignKey(
+        Unterlage, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    regel = models.TextField("Kurzfassung der Regel", blank=True)
+    angelegt_am = models.DateTimeField(auto_now_add=True)
+    angelegt_von = models.CharField(max_length=120)
+    aufgehoben_am = models.DateTimeField(null=True, blank=True)
+    aufgehoben_von = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(entscheidung__isnull=False, unterlage__isnull=True)
+                    | models.Q(entscheidung__isnull=True, unterlage__isnull=False)
+                ),
+                name="wissenskante_genau_eine_quelle",
+            ),
+        ]
+
+    @property
+    def quelle(self):
+        return self.entscheidung if self.entscheidung_id is not None else self.unterlage
+
+    @property
+    def ziel(self):
+        if self.ziel_entscheidung_id is not None:
+            return self.ziel_entscheidung
+        return self.ziel_unterlage
+
+
 class RepoVerbindung(models.Model):
     """GitHub-Repository eines Projekts, an der stabilen GitHub-ID erkannt."""
 
@@ -1406,6 +1472,10 @@ class WerkbankProjektbindung(models.Model):
     automatisch_zuweisen = models.BooleanField(
         "Freigegebene Aufträge automatisch zuweisen", default=False
     )
+    # KIPM-48 (E-421): vollständiger Regelstand, den die Werkbank meldet
+    # (``schreibregeln.melden``, Vertrag kipm-werkbank-schreibregeln/1); leer = nie gemeldet.
+    schreibregeln = models.JSONField(default=dict, blank=True)
+    schreibregeln_am = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [

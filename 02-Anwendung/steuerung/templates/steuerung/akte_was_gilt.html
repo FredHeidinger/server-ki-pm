@@ -1,0 +1,42 @@
+{% extends "steuerung/projekt_grund.html" %}
+{% block titel %}{{ projekt.name }} – Was gilt in {{ ort.name }}{% endblock %}
+{% block projektinhalt %}
+<p class="kleinmeta"><a href="{% url 'akte_wissen' kennung=projekt.kennung %}#was-gilt">Zurück zum Wissen</a></p>
+<h2>Was gilt in {{ ort.name }}</h2>
+<p class="gedaempft">Hier steht nur Wissen, das jemand diesem Ort zugeordnet hat. Ersetzte Entscheidungen fehlen.{% if stand.ohne_einordnung.entscheidungen or stand.ohne_einordnung.texte %} Noch ohne Zuordnung: {{ stand.ohne_einordnung.entscheidungen }} Entscheidungen und {{ stand.ohne_einordnung.texte }} Texte.{% endif %}</p>
+
+<form method="get" class="abschnitt">
+  <label for="pfad">Nur für diese Dateien oder Ordner (eine Zeile je Pfad, leer = alles)</label>
+  <textarea id="pfad" rows="3" name="pfad_text">{{ pfade_text }}</textarea>
+  <label for="anlass">Anlass</label>
+  <select id="anlass" name="anlass">
+    <option value="">alle</option>
+    <option value="zuschnitt"{% if stand.anlass == "zuschnitt" %} selected{% endif %}>Auftrag anlegen oder schneiden</option>
+    <option value="bearbeitung"{% if stand.anlass == "bearbeitung" %} selected{% endif %}>Auftrag bearbeiten</option>
+  </select>
+  <button class="knopf zweit klein" type="submit">Anzeigen</button>
+</form>
+
+{% if stand.werkbank %}
+<section class="abschnitt" aria-labelledby="h-werkbank">
+  <h3 id="h-werkbank">Werkbank</h3>
+  {% if not stand.werkbank.gebunden %}<p class="gedaempft">Dieser Ort ist an keine Werkbank gebunden.</p>
+  {% elif stand.werkbank.schreibregeln %}<p>Die Werkbank hat ihre Schreibregeln am {{ stand.werkbank.schreibregeln_gemeldet }} gemeldet; KI-PM prüft sie beim Freigeben.</p>
+  {% else %}<p class="gedaempft">An eine Werkbank gebunden; sie hat noch keine Schreibregeln gemeldet.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="abschnitt" aria-labelledby="h-eintraege">
+  <h3 id="h-eintraege">Gültig <span class="zahl">{{ stand.eintraege|length }}</span></h3>
+  {% if stand.eintraege %}
+  <div class="tabellenrahmen"><table>
+    <thead><tr><th scope="col">Eintrag</th><th scope="col">Regel</th><th scope="col" class="nur-mittel">Gilt für</th></tr></thead>
+    <tbody>{% for e in stand.eintraege %}<tr>
+      <th scope="row">{{ e.kennung }}<br><span class="gedaempft">{% if e.titel %}{{ e.titel }}{% else %}{{ e.text|truncatechars:80 }}{% endif %}</span></th>
+      <td>{{ e.regel|linebreaksbr }}{% if e.ersetzt %}<br><span class="kleinmeta">ersetzt {{ e.ersetzt|join:", " }}</span>{% endif %}{% if e.praezisiert_durch %}<br><span class="kleinmeta">präzisiert durch {{ e.praezisiert_durch|join:", " }}</span>{% endif %}</td>
+      <td class="nur-mittel">{% for g in e.gilt_fuer %}{{ g }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="leer">Für diesen Ort ist noch nichts eingeordnet.</div>{% endif %}
+</section>
+{% endblock %}

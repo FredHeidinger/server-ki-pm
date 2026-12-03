@@ -31,6 +31,7 @@ from . import (
     stufenregeln,
     uebernahmevorschau,
     werkbank,
+    wissensgraph,
 )
 from .models import (
     AnfrageKennung,
@@ -997,6 +998,71 @@ def entscheidung_aendern(request: HttpRequest, daten: dict) -> JsonResponse:
         grund=str(daten.get("grund", "")),
     )
     return JsonResponse({"ok": True, "entscheidung": _entscheidung_json(e)})
+
+
+def _ja(wert) -> bool:
+    return wert is True or str(wert).strip().lower() in ("1", "true", "ja")
+
+
+@csrf_exempt
+@require_GET
+@bindung_erforderlich(lesend=True)
+@_behandeln
+def was_gilt(request: HttpRequest) -> JsonResponse:
+    """Wissensgraph: gültiges, eingeordnetes Wissen je Arbeitsort, Modul, Pfad und Anlass."""
+    projekt = _akte_projekt(request)
+    return JsonResponse(
+        wissensgraph.was_gilt(
+            request.akteur,
+            projekt,
+            arbeitsort=_nach_kennung(
+                Arbeitsort, projekt, request.GET.get("arbeitsort"), "Arbeitsort"
+            ),
+            modul=_nach_kennung(Modul, projekt, request.GET.get("modul"), "Modul"),
+            pfade=request.GET.getlist("pfad"),
+            anlass=request.GET.get("anlass") or None,
+        )
+    )
+
+
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_fred_bestaetigt
+@_mit_wiederholungsschutz
+@_behandeln
+def wissenskante_setzen(request: HttpRequest, daten: dict) -> JsonResponse:
+    """Kante im Wissensgraph nach Freds Ja: gilt_fuer, ersetzt oder praezisiert."""
+    projekt = _akte_projekt(request)
+    k = wissensgraph.kante_setzen(
+        request.akteur,
+        projekt,
+        quelle=str(daten.get("quelle", "")),
+        art=str(daten.get("art", "")),
+        modul=_nach_kennung(Modul, projekt, daten.get("modul"), "Modul"),
+        arbeitsort=_nach_kennung(Arbeitsort, projekt, daten.get("arbeitsort"), "Arbeitsort"),
+        pfad=str(daten.get("pfad") or ""),
+        anlass=str(daten.get("anlass") or "immer"),
+        nur_werkbank=_ja(daten.get("nur_werkbank")),
+        ziel=str(daten["ziel"]) if daten.get("ziel") else None,
+        regel=str(daten.get("regel") or ""),
+    )
+    return JsonResponse({"ok": True, "kante": wissensgraph.kante_json(k)}, status=201)
+
+
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_fred_bestaetigt
+@_mit_wiederholungsschutz
+@_behandeln
+def wissenskante_aufheben(request: HttpRequest, daten: dict) -> JsonResponse:
+    projekt = _akte_projekt(request)
+    roh = str(daten.get("kante", "")).strip().upper().removeprefix("K-")
+    if not roh.isdigit():
+        raise dienst.DienstFehler("kante (z. B. K-3 oder 3) fehlt oder ist ungültig.")
+    k = wissensgraph.kante_aufheben(request.akteur, projekt, int(roh))
+    return JsonResponse({"ok": True, "kante": wissensgraph.kante_json(k)})
 
 
 @csrf_exempt
