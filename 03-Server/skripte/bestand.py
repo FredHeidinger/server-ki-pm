@@ -68,7 +68,18 @@ TABELLEN = (
     "werkbankchatdelegationsfassung",
     "werkbankverbundmitglied",
     "werkbankkonflikt",
+    "wissenskante",
+    "githubzugang",
 )
+# Ohne Bestandswert: Sitzungssperren mit Ablauf und der jederzeit neu lesbare GitHub-Versionsstand.
+FLUECHTIG = ("ordnersperre", "versionstand")
+# Spalten, die eine Migration leeren könnte, ohne dass eine Zeile verschwindet: gezählt werden
+# gefüllte Zeilen (nicht NULL, zusätzlich die angegebene Bedingung). Fehlt die Spalte, zählt 0.
+SPALTEN = (
+    ("werkbankprojektbindung", "schreibregeln", "schreibregeln not in ('{}', '')"),
+    ("werkbankprojektbindung", "schreibregeln_am", ""),
+)
+NAMEN = TABELLEN + tuple(f"{t}.{s}" for t, s, _ in SPALTEN)
 NUR_ANHAENGEND = {"ereignis", "meldung"}
 
 
@@ -79,18 +90,29 @@ def zaehlen(pfad) -> list[int]:
         vorhanden = {
             zeile[0] for zeile in z.execute("select name from sqlite_master where type = 'table'")
         }
-        return [
+        zahlen = [
             z.execute(f"select count(*) from steuerung_{t}").fetchone()[0]
             if f"steuerung_{t}" in vorhanden
             else 0
             for t in TABELLEN
         ]
+        for tabelle, spalte, bedingung in SPALTEN:
+            name = f"steuerung_{tabelle}"
+            spalten = (
+                {zeile[1] for zeile in z.execute(f"PRAGMA table_info({name})")}
+                if name in vorhanden
+                else set()
+            )
+            sql = f"select count(*) from {name} where {spalte} is not null"
+            sql += f" and {bedingung}" if bedingung else ""
+            zahlen.append(z.execute(sql).fetchone()[0] if spalte in spalten else 0)
+        return zahlen
 
 
 def abweichungen(vorher: list[int], nachher: list[int]) -> list[str]:
     return [
         f"{t} {v} → {n}"
-        for t, v, n in zip(TABELLEN, vorher, nachher, strict=True)
+        for t, v, n in zip(NAMEN, vorher, nachher, strict=True)
         if (n < v if t in NUR_ANHAENGEND else n != v)
     ]
 

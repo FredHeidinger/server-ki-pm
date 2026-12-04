@@ -230,7 +230,7 @@ def test_bestand_laesst_meldungen_aus_migration_0008_wachsen():
     assert spec is not None and spec.loader is not None
     bestand = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bestand)
-    vorher = [3] * len(bestand.TABELLEN)
+    vorher = [3] * len(bestand.NAMEN)  # Tabellen und gezählte Spalten (KIPM-48)
     mehr = list(vorher)
     mehr[bestand.TABELLEN.index("meldung")] = 4
     assert bestand.ohne_verlust(vorher, mehr)

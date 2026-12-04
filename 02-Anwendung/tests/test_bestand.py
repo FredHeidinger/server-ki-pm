@@ -33,7 +33,7 @@ def test_zaehlen_in_fester_reihenfolge(tmp_path):
 
 
 def _zahlen(**werte):
-    return [werte.get(t, 3) for t in bestand.TABELLEN]
+    return [werte.get(t, 3) for t in bestand.NAMEN]
 
 
 def test_verlauf_darf_wachsen_sonst_nichts():
@@ -58,6 +58,61 @@ def test_alle_gezaehlten_tabellen_gibt_es_im_modell():
 
     tabellen = {m._meta.db_table for m in apps.get_app_config("steuerung").get_models()}
     assert {f"steuerung_{t}" for t in bestand.TABELLEN} <= tabellen
+
+
+def test_jede_modelltabelle_wird_gezaehlt_oder_ist_ausdruecklich_fluechtig():
+    # Lücke nach KIPM-47: steuerung_wissenskante kam ohne Eintrag hinzu.
+    from django.apps import apps
+
+    tabellen = {m._meta.db_table for m in apps.get_app_config("steuerung").get_models()}
+    erfasst = {f"steuerung_{t}" for t in (*bestand.TABELLEN, *bestand.FLUECHTIG)}
+    assert tabellen - erfasst == set()
+    assert "wissenskante" in bestand.TABELLEN
+
+
+def test_gezaehlte_spalten_gibt_es_im_modell():
+    from django.apps import apps
+
+    for tabelle, spalte, _ in bestand.SPALTEN:
+        modell = next(
+            m
+            for m in apps.get_app_config("steuerung").get_models()
+            if m._meta.db_table == f"steuerung_{tabelle}"
+        )
+        assert spalte in {f.column for f in modell._meta.fields}, (tabelle, spalte)
+
+
+def _bindungen(pfad: Path, regeln: list[str]) -> Path:
+    with sqlite3.connect(pfad) as z:
+        z.execute(
+            "create table steuerung_werkbankprojektbindung"
+            " (id integer primary key, schreibregeln text not null, schreibregeln_am datetime)"
+        )
+        z.executemany(
+            "insert into steuerung_werkbankprojektbindung (schreibregeln, schreibregeln_am)"
+            " values (?, ?)",
+            [(r, None if r == "{}" else "2026-12-03 01:00:00") for r in regeln],
+        )
+    return pfad
+
+
+def test_geleerte_schreibregeln_fallen_auf(tmp_path):
+    # KIPM-48: eine Migration, die die gemeldeten Schreibregeln zurücksetzt, verliert Bestand,
+    # obwohl keine Zeile verschwindet.
+    vorher = bestand.zaehlen(_bindungen(tmp_path / "v.sqlite3", ['{"max": 6}', '{"max": 4}', "{}"]))
+    nachher = bestand.zaehlen(_bindungen(tmp_path / "n.sqlite3", ['{"max": 6}', "{}", "{}"]))
+    assert vorher[bestand.NAMEN.index("werkbankprojektbindung.schreibregeln")] == 2
+    assert vorher[bestand.NAMEN.index("werkbankprojektbindung.schreibregeln_am")] == 2
+    fehler = bestand.abweichungen(vorher, nachher)
+    assert any(f.startswith("werkbankprojektbindung.schreibregeln ") for f in fehler), fehler
+    assert bestand.ohne_verlust(vorher, vorher)
+
+
+def test_fehlende_spalte_zaehlt_null(tmp_path):
+    # Datenbank vor Migration 0040: die Tabelle gibt es, die Spalten noch nicht.
+    db = _datenbank(tmp_path / "alt.sqlite3", 1)
+    zahlen = bestand.zaehlen(db)
+    assert zahlen[bestand.NAMEN.index("werkbankprojektbindung.schreibregeln")] == 0
 
 
 def test_fehlende_tabelle_zaehlt_null(tmp_path):
