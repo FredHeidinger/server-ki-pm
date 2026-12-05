@@ -13,7 +13,16 @@ from django.urls import reverse
 from django.utils.timezone import now as timezone_now
 from django.views.decorators.http import require_POST
 
-from . import abgleich, ablage, akte, auftragsaktionen, dienst, stufenregeln, wissensgraph
+from . import (
+    abgleich,
+    ablage,
+    akte,
+    auftragsaktionen,
+    dienst,
+    handbuch,
+    stufenregeln,
+    wissensgraph,
+)
 from .forms import (
     ArbeitsortForm,
     EntscheidungEintragForm,
@@ -160,7 +169,7 @@ def wissen(request: HttpRequest, kennung: str) -> HttpResponse:
     projekt = _projekt(kennung)
     zeigen_archiv = request.GET.get("archiv") == "1"
     beziehungen = wissensgraph.beziehungen_fuer_anzeige(projekt)
-    gruppen: dict[str, list] = {"text": [], "link": [], "datei": []}
+    gruppen: dict[str, list] = {"text": [], "link": [], "datei": [], "handbuch": []}
     for u in projekt.unterlagen.filter(archiviert=zeigen_archiv).prefetch_related("versionen"):
         fassungen = sorted(u.versionen.all(), key=lambda v: -v.nummer)
         zeile = {
@@ -169,10 +178,25 @@ def wissen(request: HttpRequest, kennung: str) -> HttpResponse:
             "fassungen": len(fassungen),
             "wissenszeilen": beziehungen.get(u.kennung, []),
         }
+        if u.handbuch and not zeigen_archiv:
+            zeile["zeichen"] = len(fassungen[0].text) if fassungen else 0
+            zeile["grenze"] = handbuch.GRENZEN[u.handbuch]
+            gruppen["handbuch"].append(zeile)
+            continue
         gruppen[u.art if u.art in (Unterlage.TEXT, Unterlage.DATEI) else "link"].append(zeile)
-    entscheidungen = [] if zeigen_archiv else list(akte.entscheidungen_des_projekts(projekt))
-    for e in entscheidungen:
+    gruppen["handbuch"].sort(key=lambda z: (z["u"].handbuch != Unterlage.GRUNDSATZ, z["u"].nummer))
+    alle = [] if zeigen_archiv else list(akte.entscheidungen_des_projekts(projekt))
+    for e in alle:
         e.wissenszeilen = beziehungen.get(e.nummer, [])
+    # Was im Handbuch steht, ist dort zu lesen; die Entscheidung dazu ist nur noch Verlauf.
+    for e in alle:
+        e.aendert_kapitel = (
+            e.zustand == Entscheidung.VORSCHLAG
+            and e.kapitel_id is not None
+            and e.kapitel.projekt_id == projekt.pk
+        )
+    entscheidungen = [e for e in alle if not handbuch.eingearbeitet(e, projekt)]
+    eingearbeitet = [e for e in alle if handbuch.eingearbeitet(e, projekt)]
     return render(
         request,
         "steuerung/akte_wissen.html",
@@ -180,6 +204,11 @@ def wissen(request: HttpRequest, kennung: str) -> HttpResponse:
             projekt,
             "wissen",
             entscheidungen=entscheidungen,
+            eingearbeitet=eingearbeitet,
+            handbuch=gruppen["handbuch"],
+            ueberholt=(
+                [] if zeigen_archiv else handbuch.auftraege_mit_ueberholter_grundlage(projekt)
+            ),
             arbeitsorte=projekt.arbeitsorte.filter(bestaetigt=True).order_by("kennung"),
             texte=gruppen["text"],
             links=gruppen["link"],
@@ -224,15 +253,23 @@ def entscheidung_antworten(request: HttpRequest, kennung: str, nummer: int) -> H
     akteur = _akteur(request)
     e = _gefunden(akte.entscheidung_holen, akteur, projekt, nummer)
     stand = request.POST.get("stand", "")
+    ablehnen = request.POST.get("ablehnen") == "1"
+    if ablehnen:
+        erfolg = f"{e.nummer} ist abgelehnt; am Handbuch ändert sich nichts."
+    elif e.kapitel_id is not None:
+        erfolg = f"{e.nummer} gilt und steht jetzt in {e.kapitel.kennung} „{e.kapitel.titel}“."
+    else:
+        erfolg = f"{e.nummer} gilt jetzt als Entscheidung."
     _ausfuehren(
         request,
-        f"{e.nummer} gilt jetzt als Entscheidung.",
+        erfolg,
         akte.entscheidung_beantworten,
         akteur,
         projekt,
         e,
         erwarteter_stand=int(stand) if stand.isdecimal() else -1,
         antwort=request.POST.get("antwort", ""),
+        ablehnen=ablehnen,
     )
     return redirect("projekt_detail", kennung=kennung)
 
@@ -246,7 +283,22 @@ def entscheidung_bearbeiten(request: HttpRequest, kennung: str, nummer: int = 0)
     if e is not None and e.zustand == Entscheidung.ZURUECKGEZOGEN:
         raise Http404
     anfang = {"entscheidung": e.text, "warum": e.warum, "stand": e.stand} if e else {}
-    form = EntscheidungEintragForm(request.POST or None, initial=anfang)
+    # Ohne Projekt geprüft: Was im Handbuch irgendeines betroffenen Projekts steht, ändert hier
+    # kein Kapitel mehr. Vorbelegt wird nur ein offener Vorschlag an einem Kapitel dieses Projekts;
+    # der Wortlaut eines entfernten oder fremden Kapitels gehört nicht ins Formular.
+    eingearbeitet = e is not None and handbuch.eingearbeitet(e)
+    if (
+        e is not None
+        and e.zustand == Entscheidung.VORSCHLAG
+        and e.kapitel_id is not None
+        and e.kapitel.projekt_id == projekt.pk
+    ):
+        anfang.update(kapitel=e.kapitel, alt=e.alt, neu=e.neu)
+    form = EntscheidungEintragForm(
+        request.POST or None,
+        initial=anfang,
+        kapitel=[] if eingearbeitet else handbuch.teile(projekt),
+    )
     if request.method == "POST" and request.POST.get("zurueckziehen") == "1" and e is not None:
         _ausfuehren(
             request,
@@ -261,10 +313,19 @@ def entscheidung_bearbeiten(request: HttpRequest, kennung: str, nummer: int = 0)
         return redirect("akte_wissen", kennung=kennung)
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
+        aenderung = (
+            {"kapitel": d["kapitel"], "alt": d["alt"], "neu": d["neu"]}
+            if d.get("kapitel") is not None
+            else {}
+        )
         try:
             if e is None:
                 e = akte.entscheidung_eintragen(
-                    akteur, projekt, entscheidung=d["entscheidung"], warum=d["warum"]
+                    akteur,
+                    projekt,
+                    entscheidung=d["entscheidung"],
+                    warum=d["warum"],
+                    **aenderung,
                 )
             else:
                 e = akte.entscheidung_aendern(
@@ -274,6 +335,7 @@ def entscheidung_bearbeiten(request: HttpRequest, kennung: str, nummer: int = 0)
                     erwarteter_stand=d["stand"],
                     entscheidung=d["entscheidung"],
                     warum=d["warum"],
+                    **aenderung,
                 )
         except dienst.DienstFehler as fehler:
             form.add_error(None, str(fehler))
@@ -283,7 +345,18 @@ def entscheidung_bearbeiten(request: HttpRequest, kennung: str, nummer: int = 0)
     return render(
         request,
         "steuerung/akte_entscheidung.html",
-        _kontext(projekt, "wissen", form=form, e=e),
+        _kontext(
+            projekt,
+            "wissen",
+            form=form,
+            e=e,
+            # Ohne Projekt geprüft: Steht der Wortlaut im Handbuch eines anderen betroffenen
+            # Projekts, bliebe er dort genauso stehen.
+            zurueckziehen_gesperrt=eingearbeitet,
+            kapitel_hier=e is not None
+            and e.kapitel_id is not None
+            and e.kapitel.projekt_id == projekt.pk,
+        ),
     )
 
 
@@ -293,7 +366,10 @@ def unterlage_neu(request: HttpRequest, kennung: str) -> HttpResponse:
     art = request.GET.get("art") or request.POST.get("art") or "text"
     if art not in ("text", "link"):
         art = "text"
-    form = (UnterlageTextForm if art == "text" else UnterlageLinkForm)(request.POST or None)
+    anfang = {"handbuch": request.GET.get("handbuch", "")} if art == "text" else {}
+    form = (UnterlageTextForm if art == "text" else UnterlageLinkForm)(
+        request.POST or None, initial=anfang
+    )
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
         akteur = _akteur(request)
@@ -305,6 +381,7 @@ def unterlage_neu(request: HttpRequest, kennung: str) -> HttpResponse:
                     titel=d["titel"],
                     text=d["text"],
                     beschreibung=d["beschreibung"],
+                    handbuch=d["handbuch"],
                 )
             else:
                 u = akte.link_anlegen(
@@ -348,6 +425,20 @@ def unterlage_detail(request: HttpRequest, kennung: str, nummer: int) -> HttpRes
             aktuell=aktuell,
             gezeigt=gezeigt,
             versionen=u.versionen.order_by("-nummer"),
+            zeichen=len(aktuell.text) if aktuell is not None else 0,
+            grenze=handbuch.GRENZEN.get(u.handbuch),
+            grenzen=handbuch.GRENZEN,
+            arten=Unterlage.HANDBUCH,
+            eingearbeitet=u.aenderungen.filter(eingearbeitet_fassung__gt=0).order_by(
+                "-eingearbeitet_fassung", "-id"
+            ),
+            beruhen=[
+                {"a": z.auftrag, "fassung": z.fassung, "geaendert": z.fassung < u.aktuelle_nr}
+                for z in u.auftraege.select_related("auftrag").order_by("auftrag_id")
+                if not z.auftrag.ist_endzustand
+            ]
+            if u.handbuch
+            else [],
         ),
     )
 
@@ -379,6 +470,15 @@ def unterlage_aktion(request: HttpRequest, kennung: str, nummer: int, aktion: st
             uri=p.get("uri", ""),
             quellversion=p.get("quellversion", ""),
             erwartete_nr=int(p.get("erwartete_nr") or 0),
+        )
+    elif aktion == "handbuch":
+        _ausfuehren(
+            request,
+            "Gespeichert. Die Chats lesen das Handbuch ab jetzt in dieser Form.",
+            handbuch.kapitel_setzen,
+            akteur,
+            u,
+            p.get("handbuch", ""),
         )
     elif aktion == "archiv":
         _ausfuehren(

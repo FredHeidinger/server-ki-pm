@@ -36,6 +36,7 @@ urlpatterns = [
         name="auftrag_arbeitsort",
     ),
     path("auftraege/<int:auftrag_id>/ergebnis/", views.eigenes_ergebnis, name="eigenes_ergebnis"),
+    path("auftraege/<int:auftrag_id>/kapitel/", views.auftrag_kapitel, name="auftrag_kapitel"),
     path("auftraege/<int:auftrag_id>/antwort/", views.antwort, name="antwort"),
     path(
         "vorschlaege/<int:vorschlag_id>/<slug:wahl>/",

@@ -4,6 +4,24 @@
 <p class="gedaempft">Alles hier lesen die Chats dieses Projekts automatisch mit; eine Freigabe ist nicht nötig. Jede Änderung steht im Verlauf.</p>
 
 {% if not zeigen_archiv %}
+<section id="handbuch" class="abschnitt" aria-labelledby="h-handbuch">
+  <div class="abschnittkopf"><h2 id="h-handbuch">Handbuch <span class="zahl">{{ handbuch|length }}</span></h2><a class="knopf zweit klein" href="{% url 'unterlage_neu' kennung=projekt.kennung %}?art=text&amp;handbuch=kapitel">+ Kapitel</a></div>
+  <p class="gedaempft">Hier steht, was im Projekt jetzt gilt. Die Grundsätze liest jeder Chat, dazu nur die Kapitel seines Auftrags. Eine Entscheidung ändert ein Kapitel und gibt ihm eine neue Fassung; ändert sich ein Kapitel, erfährt es jeder Chat, der darauf arbeitet, mit seiner nächsten Meldung.</p>
+  {% if handbuch %}
+  <div class="tabellenrahmen"><table>
+    <thead><tr><th scope="col">Teil</th><th scope="col">Art</th><th scope="col">Fassung</th><th scope="col" class="nur-mittel">Länge</th><th scope="col" class="nur-breit">Letzte Änderung</th></tr></thead>
+    <tbody>{% for z in handbuch %}<tr>
+      <th scope="row"><a href="{% url 'unterlage_detail' kennung=projekt.kennung nummer=z.u.nummer %}"><span class="nr">{{ z.u.kennung }}</span> {{ z.u.titel }}</a>{% if z.u.beschreibung %}<br><span class="gedaempft">{{ z.u.beschreibung|truncatechars:90 }}</span>{% endif %}</th>
+      <td>{{ z.u.get_handbuch_display }}</td>
+      <td>Fassung {{ z.u.aktuelle_nr }}</td>
+      <td class="nur-mittel">{{ z.zeichen }} von {{ z.grenze }} Zeichen</td>
+      <td class="nur-breit">{% if z.v %}{{ z.v.zeitpunkt|date:"d.m.Y H:i" }}<br><span class="gedaempft">{{ z.v.autor_name }}</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if ueberholt %}<div class="box warn"><p><strong>Grundlage geändert:</strong> Diese offenen Aufträge beruhen auf einer älteren Fassung. Ein Chat, der daran arbeitet, bekommt die Änderung mit seiner nächsten Meldung; Entwürfe bitte vor der Freigabe ansehen.</p><ul class="liste-schlicht">{% for a in ueberholt %}<li><a href="{% url 'auftrag_detail' auftrag_id=a.pk %}"><span class="nr">{{ a.nummer }}</span> {{ a.titel }}</a> <span class="gedaempft">· {{ a.get_zustand_display }}</span></li>{% endfor %}</ul></div>{% endif %}
+  {% else %}<div class="leer">Noch kein Handbuch. Lege mit „+ Kapitel“ das erste Kapitel an oder bitte einen Chat, die bisherigen Entscheidungen in Kapitel zu fassen; bis dahin lesen die Chats wie bisher alle Entscheidungen und Texte.</div>{% endif %}
+</section>
+
 <section id="was-gilt" class="abschnitt" aria-labelledby="h-gilt">
   <h2 id="h-gilt">Was gilt hier</h2>
   <p class="gedaempft">Wähle einen Arbeitsort: Du siehst nur die Entscheidungen und Texte, die dort gelten; ersetzte fallen weg. Genau das liest ein Chat, bevor er einen Auftrag anlegt.</p>
@@ -12,23 +30,30 @@
 </section>
 
 <section id="entscheidungen" class="abschnitt" aria-labelledby="h-ent">
-  <div class="abschnittkopf"><h2 id="h-ent">Entscheidungen <span class="zahl">{{ entscheidungen|length }}</span></h2><a class="knopf zweit klein" href="{% url 'wissen_entscheidung_neu' kennung=projekt.kennung %}">+ Entscheidung</a></div>
+  <div class="abschnittkopf"><h2 id="h-ent">{% if handbuch %}Entscheidungen, die noch nicht im Handbuch stehen{% else %}Entscheidungen{% endif %} <span class="zahl">{{ entscheidungen|length }}</span></h2><a class="knopf zweit klein" href="{% url 'wissen_entscheidung_neu' kennung=projekt.kennung %}">+ Entscheidung</a></div>
   {% if entscheidungen %}
   <div class="tabellenrahmen"><table>
     <thead><tr><th scope="col">Entscheidung</th><th scope="col" class="nur-mittel">Warum</th><th scope="col">Seit</th><th scope="col"><span class="unsichtbar">Aktion</span></th></tr></thead>
     <tbody>{% for e in entscheidungen %}<tr>
-      <th scope="row">{{ e.text|linebreaksbr }}{% if e.zustand != "ENTSCHIEDEN" %} <span class="status warn">nur Vorschlag</span>{% endif %}{% if e.planungsentscheid %} <span class="status warn">von Planung entschieden</span>{% endif %}{% if e.warum %}<span class="nur-schmal gedaempft">Warum: {{ e.warum|linebreaksbr }}</span>{% endif %}{% for z in e.wissenszeilen %}<br><span class="kleinmeta">{{ e.nummer }} {{ z }}</span>{% endfor %}</th>
+      <th scope="row">{{ e.text|linebreaksbr }}{% if e.zustand != "ENTSCHIEDEN" %} <span class="status warn">nur Vorschlag</span>{% endif %}{% if e.planungsentscheid %} <span class="status warn">von Planung entschieden</span>{% endif %}{% if e.aendert_kapitel %}<br><span class="kleinmeta">Vorgeschlagene Änderung an {{ e.kapitel.kennung }} „{{ e.kapitel.titel }}“</span>{% endif %}{% if e.warum %}<span class="nur-schmal gedaempft">Warum: {{ e.warum|linebreaksbr }}</span>{% endif %}{% for z in e.wissenszeilen %}<br><span class="kleinmeta">{{ e.nummer }} {{ z }}</span>{% endfor %}</th>
       <td class="nur-mittel">{% if e.warum %}{{ e.warum|linebreaksbr }}{% else %}<span class="gedaempft">–</span>{% endif %}</td>
       <td>{% if e.entschieden_am %}{{ e.entschieden_am|date:"d.m.Y" }}{% else %}{{ e.vorgeschlagen_am|date:"d.m.Y" }}{% endif %}</td>
       <td>{% if e.zustand != "ENTSCHIEDEN" %}<a href="{% url 'projekt_detail' kennung=projekt.kennung %}#h-wartet">Antworten</a><br>{% endif %}<a href="{% url 'wissen_entscheidung' kennung=projekt.kennung nummer=e.pk %}">Bearbeiten</a></td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% else %}<div class="leer">Noch keine Entscheidung. Legt Fred im Chat etwas fest, trägt der Chat es hier ein.</div>{% endif %}
+  {% else %}<div class="leer">{% if handbuch %}Alles Entschiedene steht im Handbuch.{% else %}Noch keine Entscheidung. Legt Fred im Chat etwas fest, trägt der Chat es hier ein.{% endif %}</div>{% endif %}
+  {% if eingearbeitet %}
+  <details class="box" id="eingearbeitet">
+    <summary>Im Handbuch eingearbeitet <span class="zahl">{{ eingearbeitet|length }}</span> – nur noch Verlauf</summary>
+    <p class="gedaempft">Diese Entscheidungen stehen jetzt in einem Kapitel. Die Chats lesen das Kapitel, nicht mehr diese Liste.</p>
+    <ul class="liste-schlicht">{% for e in eingearbeitet %}<li><a href="{% url 'wissen_entscheidung' kennung=projekt.kennung nummer=e.pk %}"><span class="nr">{{ e.nummer }}</span></a> {{ e.text|truncatechars:160 }} <span class="gedaempft">· in <a href="{% url 'unterlage_detail' kennung=projekt.kennung nummer=e.kapitel.nummer %}">{{ e.kapitel.kennung }} {{ e.kapitel.titel }}</a>, Fassung {{ e.eingearbeitet_fassung }}{% if e.entschieden_am %} · {{ e.entschieden_am|date:"d.m.Y" }}{% endif %}</span></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
 </section>
 {% endif %}
 
 <section id="texte" class="abschnitt" aria-labelledby="h-texte">
-  <div class="abschnittkopf"><h2 id="h-texte">Texte <span class="zahl">{{ texte|length }}</span></h2><a class="knopf zweit klein" href="{% url 'unterlage_neu' kennung=projekt.kennung %}?art=text">+ Text</a></div>
+  <div class="abschnittkopf"><h2 id="h-texte">{% if handbuch %}Texte zum Nachlesen{% else %}Texte{% endif %} <span class="zahl">{{ texte|length }}</span></h2><a class="knopf zweit klein" href="{% url 'unterlage_neu' kennung=projekt.kennung %}?art=text">+ Text</a></div>
   {% if texte %}
   <div class="tabellenrahmen"><table>
     <thead><tr><th scope="col">Titel</th><th scope="col">Letzte Änderung</th><th scope="col" class="nur-mittel">Fassungen</th></tr></thead>
@@ -38,7 +63,7 @@
       <td class="nur-mittel">{{ z.fassungen }}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% else %}<div class="leer">{% if zeigen_archiv %}Kein archivierter Text.{% else %}Noch keine Texte. Hier stehen Notizen und Beschreibungen für die Chats.{% endif %}</div>{% endif %}
+  {% else %}<div class="leer">{% if zeigen_archiv %}Kein archivierter Text.{% else %}{% if handbuch %}Keine weiteren Texte.{% else %}Noch keine Texte. Hier stehen Notizen und Beschreibungen für die Chats.{% endif %}{% endif %}</div>{% endif %}
 </section>
 
 <section id="links" class="abschnitt" aria-labelledby="h-links">

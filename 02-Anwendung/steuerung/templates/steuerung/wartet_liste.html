@@ -12,8 +12,16 @@
       <div class="eintragkopf"><span class="eintragart">Offene Entscheidung</span><span class="eintragzeit">{{ w.e.vorgeschlagen_am|date:"d.m. H:i" }}</span></div>
       <p class="eintragtitel"><span class="nr">{{ w.e.nummer }}</span> {{ w.e.text|linebreaksbr }}</p>
       {% if w.e.warum %}<p class="eintragtext"><strong>Warum:</strong> {{ w.e.warum|linebreaksbr }}</p>{% endif %}
+      {% if w.e.kapitel_id %}
+      <p class="eintragtext"><strong>Ändert im Handbuch:</strong> <a href="{% url 'unterlage_detail' kennung=projekt.kennung nummer=w.e.kapitel.nummer %}">{{ w.e.kapitel.kennung }} „{{ w.e.kapitel.titel }}“</a>{% if w.e.kapitel.aktuelle_nr > w.e.grundlage_fassung %} <span class="status warn">Kapitel seit der Frage geändert</span>{% endif %}</p>
+      {% if w.e.alt %}<p class="eintragtext"><strong>Bisher:</strong> {{ w.e.alt|linebreaksbr }}</p>{% endif %}
+      <p class="eintragtext"><strong>Neu{% if not w.e.alt %} (wird angehängt){% endif %}:</strong> {{ w.e.neu|linebreaksbr }}</p>
+      <form method="post" action="{% url 'entscheidung_antworten' kennung=projekt.kennung nummer=w.e.pk %}" class="antwortzeile">{% csrf_token %}<input type="hidden" name="stand" value="{{ w.e.stand }}"><input type="text" name="antwort" aria-label="Anmerkung zu {{ w.e.nummer }}" placeholder="Anmerkung (optional)"><button type="submit" class="knopf">Ja, so ändern</button> <button type="submit" name="ablehnen" value="1" class="knopf zweit">Ablehnen</button></form>
+      <p class="gedaempft klein">„Ja, so ändern“ schreibt den neuen Wortlaut ins Kapitel (neue Fassung). „Ablehnen“ lässt das Kapitel, wie es ist.</p>
+      {% else %}
       <form method="post" action="{% url 'entscheidung_antworten' kennung=projekt.kennung nummer=w.e.pk %}" class="antwortzeile">{% csrf_token %}<input type="hidden" name="stand" value="{{ w.e.stand }}"><input type="text" name="antwort" aria-label="Antwort zu {{ w.e.nummer }}" placeholder="Deine Antwort"><button type="submit" class="knopf">Antworten</button></form>
       <p class="gedaempft klein">Lässt du das Feld leer, gilt der Text so, wie er dasteht.</p>
+      {% endif %}
     </li>
     {% else %}
     <li class="eintrag {% if w.faellig %}eintrag-faellig{% elif w.a.zustand == 'BLOCKIERT' %}eintrag-blockade{% elif w.still %}eintrag-still{% else %}eintrag-freigabe{% endif %}">

@@ -31,6 +31,7 @@ from .models import (
     Aktionsvorschlag,
     Arbeitsort,
     Auftrag,
+    Auftragskapitel,
     ChatBindung,
     Ereignis,
     Ergebnis,
@@ -2364,6 +2365,7 @@ def _verschieben_anwenden(akteur: Akteur, p: dict) -> dict:
     quelle, alt = a.projekt, a.nummer
     felder: dict = {"modul": p["modul"], "meilenstein": p["meilenstein"]}
     neu = alt
+    kapitel_geloest = False
     if p["wechsel"]:
         if a.projekt_nummer is not None:
             FruehereNummer.objects.create(
@@ -2374,6 +2376,11 @@ def _verschieben_anwenden(akteur: Akteur, p: dict) -> dict:
         nummer = Projekt.objects.values_list("naechste_nummer", flat=True).get(pk=ziel.pk) - 1
         felder.update(projekt=ziel, projekt_nummer=nummer)
         neu = f"{ziel.kuerzel}-{nummer}"
+        # Die Kapitel des Handbuchs gehören zum alten Projekt; im neuen ordnet die Planung neu zu.
+        zeilen = Auftragskapitel.objects.filter(auftrag=a)
+        # Die Zeile der Grundsätze ist nur ein Zustellvermerk, kein zugeordnetes Kapitel.
+        kapitel_geloest = zeilen.filter(unterlage__handbuch="kapitel").exists()
+        zeilen.delete()
     revision = a.revision_nr
     if p["ort_aendert"]:
         rev = a.aktuelle_revision
@@ -2400,6 +2407,8 @@ def _verschieben_anwenden(akteur: Akteur, p: dict) -> dict:
     anlass = f"{e['von']['text']} → {e['nach']['text']}; " + " ".join(e["aenderungen"])
     if p["wechsel"]:
         anlass = f"{alt} → {neu}; {anlass}"
+        if kapitel_geloest:
+            anlass += " Kapitel des Handbuchs gelöst (sie gehören zum bisherigen Projekt)."
         _ereignis(
             akteur,
             projekt=quelle,

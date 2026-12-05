@@ -176,6 +176,10 @@ def _entscheidung_daten(e: Entscheidung) -> dict:
         "zustand": e.zustand,
         "stand": e.stand,
         "seit": e.entschieden_am.isoformat(timespec="seconds") if e.entschieden_am else None,
+        "kapitel": e.kapitel.kennung if e.kapitel_id else None,
+        "alt": e.alt,
+        "neu": e.neu,
+        "eingearbeitet_fassung": e.eingearbeitet_fassung,
     }
 
 
@@ -189,6 +193,7 @@ def entscheidungen_des_projekts(projekt: Projekt):
     return (
         Entscheidung.objects.filter(betroffene_projekte=projekt)
         .exclude(zustand=Entscheidung.ZURUECKGEZOGEN)
+        .select_related("kapitel")
         .distinct()
         .order_by("-entschieden_am", "-id")
     )
@@ -210,13 +215,21 @@ def entscheidung_eintragen(
     warum: str = "",
     ereignis: str = "Entscheidung eingetragen",
     anlass: str = "",
+    kapitel: Unterlage | None = None,
+    alt: str = "",
+    neu: str = "",
 ) -> Entscheidung:
     """Der Chat trägt eine Entscheidung nach Freds Ja ein (seine Worte prüft ``api``); Fred
-    ebenso von Hand. Gilt ab jetzt und steht im Kontext jedes neuen Chats des Projekts."""
+    ebenso von Hand. Gilt ab jetzt. Mit ``kapitel`` ist sie eine Änderung am Handbuch: aus
+    ``alt`` wird ``neu`` (ohne ``alt`` kommt ``neu`` dazu), das Kapitel bekommt die nächste
+    Fassung; passt der bisherige Wortlaut nicht, entsteht nichts."""
+    from . import handbuch
+
     _owner_oder_chat(akteur, projekt, "Entscheidungen eintragen")
     text = (entscheidung or "").strip()
     if not text:
         raise DienstFehler("Die Entscheidung darf nicht leer sein.")
+    kapitel = handbuch.kapitel_fuer_entscheidung(projekt, kapitel)
     with transaction.atomic():
         e = Entscheidung.objects.create(
             titel=_entscheidungstitel(text),
@@ -227,8 +240,14 @@ def entscheidung_eintragen(
             vorgeschlagen_von_name=akteur.name,
             entschieden_von=akteur.benutzer,
             entschieden_am=timezone.now(),
+            kapitel=kapitel,
+            alt=(alt or "").strip() if kapitel else "",
+            neu=(neu or "").strip() if kapitel else "",
+            grundlage_fassung=kapitel.aktuelle_nr if kapitel else 0,
         )
         e.betroffene_projekte.set([projekt])
+        if kapitel is not None:
+            handbuch.aenderung_anwenden(akteur, e)
         version = _version(akteur, projekt, "Entscheidung", e, _entscheidung_daten(e))
         _ereignis(
             akteur,
@@ -253,11 +272,19 @@ def entscheidung_aendern(
     warum: str | None = None,
     zurueckziehen: bool = False,
     grund: str = "",
+    kapitel: Unterlage | None = None,
+    alt: str | None = None,
+    neu: str | None = None,
 ) -> Entscheidung:
     """Entscheidung ändern oder zurückziehen (Chat oder Fred; eine frühere Entscheidung mehrerer
     Projekte nur Fred). Ein älterer Vorschlag wird mit dem Speichern zur Entscheidung. „Seit“ bleibt,
-    außer bei dieser ersten Entscheidung."""
+    außer bei dieser ersten Entscheidung. ``kapitel`` mit ``alt``/``neu`` arbeitet eine noch nicht
+    eingearbeitete Entscheidung ins Handbuch ein; ein Vorschlag mit Kapiteländerung wird mit dem
+    Speichern eingearbeitet."""
+    from . import handbuch
+
     _owner_oder_chat(akteur, projekt, "Entscheidungen ändern")
+    kapitel = handbuch.kapitel_fuer_entscheidung(projekt, kapitel)
     with transaction.atomic():
         e = entscheidung_holen(akteur, projekt, e.pk)
         if e.zustand == Entscheidung.ZURUECKGEZOGEN:
@@ -269,6 +296,13 @@ def entscheidung_aendern(
                 "von Hand."
             )
         if zurueckziehen:
+            # Ohne Projekt geprüft: Auch über ein anderes betroffenes Projekt bliebe der Wortlaut.
+            if handbuch.eingearbeitet(e):
+                raise Konflikt(
+                    f"{e.nummer} steht in {e.kapitel.kennung} (Fassung {e.eingearbeitet_fassung}); "
+                    "Zurückziehen ließe den Wortlaut im Kapitel stehen. Was nicht mehr gilt, "
+                    "ändert eine neue Entscheidung am Kapitel."
+                )
             e.zustand = Entscheidung.ZURUECKGEZOGEN
             ereignis = "Entscheidung zurückgezogen"
         else:
@@ -279,6 +313,32 @@ def entscheidung_aendern(
                 e.text, e.titel = text, _entscheidungstitel(text)
             if warum is not None:
                 e.warum = warum.strip()
+            if kapitel is not None or alt is not None or neu is not None:
+                if e.betroffene_projekte.exclude(pk=projekt.pk).exists():
+                    raise Konflikt(
+                        f"{e.nummer} betrifft weitere Projekte und bleibt als Entscheidung stehen: "
+                        "Sie hat nur ein Kapitel und stünde in den anderen Projekten sonst "
+                        "nirgends mehr."
+                    )
+                if handbuch.eingearbeitet(e, projekt):
+                    raise Konflikt(
+                        f"{e.nummer} ist schon in {e.kapitel.kennung} eingearbeitet; das Kapitel "
+                        "ändert jetzt nur eine neue Entscheidung."
+                    )
+                if e.eingearbeitet_fassung and kapitel is None:
+                    raise Konflikt(
+                        f"Das frühere Kapitel von {e.nummer} gehört nicht mehr zum Handbuch; "
+                        "bitte das Kapitel nennen (kapitel, z. B. U-3)."
+                    )
+                if kapitel is not None:
+                    e.kapitel, e.grundlage_fassung = kapitel, kapitel.aktuelle_nr
+                    e.eingearbeitet_fassung = 0
+                if e.kapitel_id is None:
+                    raise DienstFehler("alt und neu brauchen ein Kapitel (kapitel, z. B. U-3).")
+                if alt is not None:
+                    e.alt = alt.strip()
+                if neu is not None:
+                    e.neu = neu.strip()
             if e.zustand != Entscheidung.ENTSCHIEDEN:
                 e.zustand = Entscheidung.ENTSCHIEDEN
                 e.entschieden_am = timezone.now()
@@ -286,6 +346,8 @@ def entscheidung_aendern(
             ereignis = "Entscheidung geändert"
         e.stand += 1
         e.save()
+        if not zurueckziehen and e.kapitel_id is not None and not e.eingearbeitet_fassung:
+            handbuch.aenderung_anwenden(akteur, e)
         version = _version(akteur, projekt, "Entscheidung", e, _entscheidung_daten(e))
         _ereignis(
             akteur,
@@ -321,14 +383,25 @@ def wartet_liste(projekt: Projekt, modul: Modul | None = None) -> list[Auftrag |
 
 
 def entscheidung_fragen(
-    akteur: Akteur, projekt: Projekt, *, frage: str, warum: str = ""
+    akteur: Akteur,
+    projekt: Projekt,
+    *,
+    frage: str,
+    warum: str = "",
+    kapitel: Unterlage | None = None,
+    alt: str = "",
+    neu: str = "",
 ) -> Entscheidung:
     """Der Chat stellt Fred eine Frage, die nur er entscheiden kann. Sie legt nichts fest; darum
-    braucht sie, anders als jede andere Änderung eines Chats, kein ``fred_sagte``."""
+    braucht sie, anders als jede andere Änderung eines Chats, kein ``fred_sagte``. Mit ``kapitel``
+    ist sie ein Änderungsvorschlag am Handbuch (alt → neu), den erst Freds Ja einarbeitet."""
+    from . import handbuch
+
     _owner_oder_chat(akteur, projekt, "Fragen stellen")
     text = (frage or "").strip()
     if not text:
         raise DienstFehler("Die Frage darf nicht leer sein.")
+    kapitel = handbuch.kapitel_fuer_entscheidung(projekt, kapitel)
     with transaction.atomic():
         e = Entscheidung.objects.create(
             titel=_entscheidungstitel(text),
@@ -337,8 +410,14 @@ def entscheidung_fragen(
             zustand=Entscheidung.VORSCHLAG,
             stand=0,
             vorgeschlagen_von_name=akteur.name,
+            kapitel=kapitel,
+            alt=(alt or "").strip() if kapitel else "",
+            neu=(neu or "").strip() if kapitel else "",
+            grundlage_fassung=kapitel.aktuelle_nr if kapitel else 0,
         )
         e.betroffene_projekte.set([projekt])
+        if kapitel is not None:
+            handbuch.aenderung_pruefen(e)
         version = _version(akteur, projekt, "Entscheidung", e, _entscheidung_daten(e))
         _ereignis(
             akteur,
@@ -354,10 +433,20 @@ def entscheidung_fragen(
 
 
 def entscheidung_beantworten(
-    akteur: Akteur, projekt: Projekt, e: Entscheidung, *, erwarteter_stand: int, antwort: str = ""
+    akteur: Akteur,
+    projekt: Projekt,
+    e: Entscheidung,
+    *,
+    erwarteter_stand: int,
+    antwort: str = "",
+    ablehnen: bool = False,
 ) -> Entscheidung:
     """Fred antwortet, danach gilt sie als Entscheidung. Ohne Antworttext gilt der Text so, wie er
-    dasteht; mit Antworttext steht die Antwort unter der Frage, damit beides lesbar bleibt."""
+    dasteht; mit Antworttext steht die Antwort unter der Frage, damit beides lesbar bleibt. Ein
+    Änderungsvorschlag am Handbuch wird damit eingearbeitet; ``ablehnen`` zieht ihn stattdessen
+    zurück, das Kapitel bleibt."""
+    from . import handbuch
+
     _owner_erforderlich(akteur, "Offene Entscheidungen beantworten")
     with transaction.atomic():
         e = entscheidung_holen(akteur, projekt, e.pk)
@@ -367,18 +456,20 @@ def entscheidung_beantworten(
         antwort = (antwort or "").strip()
         if antwort:
             e.text = f"{e.text}\nAntwort: {antwort}"
-        e.zustand = Entscheidung.ENTSCHIEDEN
+        e.zustand = Entscheidung.ZURUECKGEZOGEN if ablehnen else Entscheidung.ENTSCHIEDEN
         e.entschieden_am = timezone.now()
         e.entschieden_von = akteur.benutzer
         e.stand += 1
         e.save()
+        if not ablehnen and e.kapitel_id is not None:
+            handbuch.aenderung_anwenden(akteur, e)
         version = _version(akteur, projekt, "Entscheidung", e, _entscheidung_daten(e))
         _ereignis(
             akteur,
             projekt=projekt,
             objekt_typ="Entscheidung",
             objekt_kennung=e.nummer,
-            ereignis="Offene Entscheidung beantwortet",
+            ereignis="Vorschlag abgelehnt" if ablehnen else "Offene Entscheidung beantwortet",
             anlass=e.titel,
             revision=f"Stand {e.stand}",
             version=version,
@@ -508,6 +599,7 @@ def _unterlage_daten(u: Unterlage) -> dict:
         "beschreibung": u.beschreibung,
         "archiviert": u.archiviert,
         "aktuelle_nr": u.aktuelle_nr,
+        "handbuch": u.handbuch,
     }
 
 
@@ -527,7 +619,7 @@ def version_holen(akteur: Akteur, projekt: Projekt, unterlage_nr: int, nummer: i
     return v
 
 
-def _neue_unterlage(akteur, projekt, *, titel, art, beschreibung, modul) -> Unterlage:
+def _neue_unterlage(akteur, projekt, *, titel, art, beschreibung, modul, handbuch="") -> Unterlage:
     _gleiches_projekt(projekt, modul)
     if not titel.strip():
         raise DienstFehler("Der Titel darf nicht leer sein.")
@@ -539,6 +631,7 @@ def _neue_unterlage(akteur, projekt, *, titel, art, beschreibung, modul) -> Unte
         art=art,
         beschreibung=beschreibung.strip(),
         modul=modul,
+        handbuch=handbuch,
     )
 
 
@@ -561,6 +654,10 @@ def _textversion(akteur, u: Unterlage, text: str) -> Unterlagenversion:
         raise DienstFehler("Der Text darf nicht leer sein.")
     if len(text) > 500_000:
         raise DienstFehler("Der Text ist zu lang (höchstens 500 000 Zeichen).")
+    if u.handbuch:
+        from . import handbuch
+
+        handbuch.grenze_pruefen(u.handbuch, text)
     u.aktuelle_nr += 1
     u.save(update_fields=["aktuelle_nr"])
     daten = text.encode("utf-8")
@@ -589,12 +686,24 @@ def text_anlegen(
     text: str,
     beschreibung: str = "",
     modul: Modul | None = None,
+    handbuch: str = "",
 ) -> Unterlage:
-    """Text des Projekts: Mensch im UI oder Chat; gilt sofort und steht im Kontext."""
+    """Text des Projekts: Mensch im UI oder Chat; gilt sofort und steht im Kontext. Mit
+    ``handbuch`` („kapitel“ oder „grundsatz“) ist er ein Teil des Handbuchs und begrenzt."""
+    from . import handbuch as hb
+
     _mensch_oder_chat(akteur, projekt)
+    art = hb.art_lesen(handbuch)
     with transaction.atomic():
+        hb.einzige_grundsaetze(projekt, art)
         u = _neue_unterlage(
-            akteur, projekt, titel=titel, art=Unterlage.TEXT, beschreibung=beschreibung, modul=modul
+            akteur,
+            projekt,
+            titel=titel,
+            art=Unterlage.TEXT,
+            beschreibung=beschreibung,
+            modul=modul,
+            handbuch=art,
         )
         v = _textversion(akteur, u, text)
         _versionsereignis(akteur, u, v, "Unterlage angelegt")
@@ -674,8 +783,14 @@ def link_neue_version(akteur, u: Unterlage, *, uri: str, quellversion: str, erwa
 
 
 def unterlage_archivieren(akteur: Akteur, u: Unterlage, archiviert: bool) -> None:
+    from . import handbuch
+
     _owner_erforderlich(akteur, "Unterlagen archivieren")
     with transaction.atomic():
+        if archiviert:
+            handbuch.kapitel_frei_pruefen(u, "archivieren")
+        else:
+            handbuch.einzige_grundsaetze(u.projekt, u.handbuch, ausser=u)
         u.archiviert = archiviert
         u.save(update_fields=["archiviert"])
         version = _version(akteur, u.projekt, "Unterlage", u, _unterlage_daten(u))
@@ -872,20 +987,41 @@ def _abschnitte(
         if rev.beschreibung:
             teile.append("Beschreibung:\n" + _daten(rev.beschreibung, None))
         abschnitte.append(("Arbeitsauftrag", "\n".join(teile), True))
-    # Entscheidungen, Texte und Links sind Pflicht: sie werden geteilt, nie ausgelassen.
+    # Entscheidungen, Texte und Links sind Pflicht: sie werden geteilt, nie ausgelassen. Hat das
+    # Projekt ein Handbuch, steht dort, was gilt: Eingearbeitete Entscheidungen und der Wortlaut
+    # der übrigen Texte entfallen, damit der Kontext nicht mit dem Projekt wächst.
+    from . import handbuch
+
+    mit_handbuch = bool(handbuch.teile(projekt))
+    if mit_handbuch:
+        abschnitte.extend(_handbuch_abschnitte(projekt, auftrag))
     entscheidungen = []
     for e in entscheidungen_des_projekts(projekt):
+        if handbuch.eingearbeitet(e, projekt):
+            continue
         seit = e.entschieden_am or e.vorgeschlagen_am
         zusatz = "" if e.zustand == Entscheidung.ENTSCHIEDEN else ", nur Vorschlag"
+        if e.zustand == Entscheidung.VORSCHLAG and e.kapitel_id:
+            zusatz += f", vorgeschlagene Änderung an {e.kapitel.kennung}"
         entscheidungen.append(
             f"- {e.nummer} seit {seit:%d.%m.%Y}{zusatz}:\n"
             + _daten(e.text, None)
             + "\n  Warum:\n"
             + _daten(e.warum or "nicht angegeben", None)
         )
-    abschnitte.append(("Entscheidungen", "\n".join(entscheidungen) or "keine", True))
+    abschnitte.append(
+        (
+            "Entscheidungen, die noch nicht im Handbuch stehen"
+            if mit_handbuch
+            else "Entscheidungen",
+            "\n".join(entscheidungen) or "keine",
+            True,
+        )
+    )
     unterlagen = []
     for u in projekt.unterlagen.filter(archiviert=False):
+        if u.handbuch:
+            continue
         v = aktuelle_fassung(u)
         if v is None:
             continue
@@ -895,6 +1031,9 @@ def _abschnitte(
             + ", Titel:\n"
             + _daten(u.titel, 300)
         )
+        if mit_handbuch and ki_lesbar(v) and u.titel.strip().lower() != "auftragsregeln":
+            unterlagen.append(kopf + "\nQuelle, nicht Teil des Handbuchs: kipm_unterlage_lesen")
+            continue
         if not ki_lesbar(v):
             unterlagen.append(kopf + "\nInhalt nicht lesbar (frühere Datei ohne Freigabe)")
             continue
@@ -958,6 +1097,68 @@ def _abschnitte(
             "Beschreibung mit kipm_profil_aendern, Meilensteine mit kipm_meilenstein_anlegen und "
             "kipm_meilenstein_aendern.",
             False,
+        )
+    )
+    return abschnitte
+
+
+def _handbuch_abschnitte(projekt: Projekt, auftrag: Auftrag | None) -> list[tuple[str, str, bool]]:
+    """Grundsätze im Wortlaut, die Kapitel des Auftrags im Wortlaut, alle übrigen als
+    Inhaltsverzeichnis. Pflicht: Was gilt, wird nie ausgelassen."""
+    from . import handbuch
+
+    abschnitte = []
+    alle = handbuch.teile(projekt)
+    gebunden = {
+        z.unterlage_id: z.fassung for z in (auftrag.kapitel.all() if auftrag is not None else [])
+    }
+    for u in alle:
+        if u.handbuch == Unterlage.GRUNDSATZ:
+            abschnitte.append(
+                (
+                    "Handbuch: Grundsätze (gelten für jede Arbeit im Projekt)",
+                    f"{u.kennung}, Fassung {u.aktuelle_nr}:\n" + _daten(handbuch._text(u), None),
+                    True,
+                )
+            )
+    kapitel = [u for u in alle if u.handbuch == Unterlage.KAPITEL]
+    eigene = [u for u in kapitel if u.pk in gebunden]
+    if eigene:
+        abschnitte.append(
+            (
+                "Handbuch: Kapitel dieses Auftrags",
+                "\n".join(
+                    f"- {u.kennung}, Fassung {u.aktuelle_nr}"
+                    + (
+                        f" (geplant oder zuletzt zugestellt: Fassung {gebunden[u.pk]})"
+                        if gebunden[u.pk] != u.aktuelle_nr
+                        else ""
+                    )
+                    + ", Titel:\n"
+                    + _daten(u.titel, 300)
+                    + "\nInhalt:\n"
+                    + _daten(handbuch._text(u), None)
+                    for u in eigene
+                ),
+                True,
+            )
+        )
+    uebrige = [u for u in kapitel if u.pk not in gebunden]
+    abschnitte.append(
+        (
+            "Handbuch: Inhaltsverzeichnis der übrigen Kapitel",
+            (
+                _daten(
+                    "\n".join(f"{u.kennung} Fassung {u.aktuelle_nr}: {u.titel}" for u in uebrige),
+                    None,
+                )
+                if uebrige
+                else "keine"
+            )
+            + "\nWas im Projekt gilt, steht in den Kapiteln. Ein Kapitel außerhalb deines "
+            "Auftrags liest du mit kipm_unterlage_lesen, bevor du in seinem Bereich etwas "
+            "änderst oder Fred dazu etwas vorschlägst.",
+            True,
         )
     )
     return abschnitte
@@ -1096,16 +1297,23 @@ def unterlage_neue_textversion(
     text: str,
     erwartete_nr: int | None,
     grund: str,
+    eingearbeitet=(),
 ) -> Unterlagenversion:
     """Neue Fassung eines Texts unter derselben Kennung, mit Änderungsgrund; ältere Fassungen
-    bleiben aufrufbar, Auftragsrevisionen behalten ihre gebundene Fassung."""
+    bleiben aufrufbar, Auftragsrevisionen behalten ihre gebundene Fassung. ``eingearbeitet`` nennt
+    Entscheidungen (E-n), deren Inhalt mit dieser Fassung im Kapitel steht."""
     if not grund.strip():
         raise DienstFehler("Bitte den Grund der Änderung angeben.")
     if erwartete_nr is None:
         raise DienstFehler("Die zuletzt gelesene Versionsnummer (erwartete_version) ist nötig.")
-    v = text_neue_version(akteur, u, text=text, erwartete_nr=erwartete_nr)
-    Unterlagenversion.objects.filter(pk=v.pk).update(
-        herkunft=f"{v.herkunft}; Grund: {grund.strip()}"[:200]
-    )
-    v.refresh_from_db()
+    with transaction.atomic():
+        v = text_neue_version(akteur, u, text=text, erwartete_nr=erwartete_nr)
+        Unterlagenversion.objects.filter(pk=v.pk).update(
+            herkunft=f"{v.herkunft}; Grund: {grund.strip()}"[:200]
+        )
+        v.refresh_from_db()
+        if eingearbeitet:
+            from . import handbuch
+
+            handbuch.eingearbeitet_markieren(akteur, v.unterlage, v, eingearbeitet)
     return v

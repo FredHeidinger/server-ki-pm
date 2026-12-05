@@ -24,11 +24,16 @@
 {% if e %}
 <details class="box">
   <summary>Weitere Aktionen</summary>
+  {% if zurueckziehen_gesperrt %}
+  <p class="hilfe">Zurückziehen geht hier nicht: Der Wortlaut steht {% if kapitel_hier %}in {{ e.kapitel.kennung }} „{{ e.kapitel.titel }}“{% else %}im Handbuch des Projekts „{{ e.kapitel.projekt.name }}“{% endif %} und bliebe dort stehen. Was nicht mehr gilt, ändert eine neue Entscheidung an diesem Kapitel.</p>
+  <button type="button" class="knopf zweit klein" disabled>Entscheidung zurückziehen</button>
+  {% else %}
   <form method="post" class="formular klein">
     {% csrf_token %}<input type="hidden" name="stand" value="{{ e.stand }}"><input type="hidden" name="zurueckziehen" value="1">
     <p class="hilfe">Zurückziehen nimmt die Entscheidung aus dem Wissen und aus dem Kontext neuer Chats; im Verlauf bleibt sie sichtbar.</p>
     <button type="submit" class="knopf zweit klein">Entscheidung zurückziehen</button>
   </form>
+  {% endif %}
 </details>
 {% endif %}
 {% endblock %}

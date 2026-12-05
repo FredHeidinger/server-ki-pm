@@ -611,6 +611,16 @@ class Entscheidung(models.Model):
     # Früher (Blockadenabgleich, Migration 0030): Pflichtspalte ohne Datenbank-Standardwert;
     # das Modell setzt [] beim Speichern, sonst scheitert jede neue Entscheidung (KIPM-33).
     klaerungsbelege = models.JSONField(default=list, blank=True)
+    # Handbuch: Eine Entscheidung ist eine Änderung an einem Kapitel (alt → neu). Mit Freds Ja
+    # entsteht daraus die Kapitelfassung ``eingearbeitet_fassung``; ``grundlage_fassung`` ist die
+    # Fassung, auf der die Frage oder Entscheidung beruhte.
+    kapitel = models.ForeignKey(
+        "Unterlage", null=True, blank=True, on_delete=models.PROTECT, related_name="aenderungen"
+    )
+    alt = models.TextField("Bisheriger Wortlaut im Kapitel", blank=True, default="")
+    neu = models.TextField("Neuer Wortlaut im Kapitel", blank=True, default="")
+    grundlage_fassung = models.PositiveIntegerField(default=0)
+    eingearbeitet_fassung = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ["-id"]
@@ -998,6 +1008,9 @@ class Nachweis(models.Model):
 class Unterlage(models.Model):
     TEXT, DATEI, LINK, REPO = "text", "datei", "link", "repo"
     ARTEN = [(TEXT, "Text"), (DATEI, "Datei"), (LINK, "Link"), (REPO, "Repository-Datei")]
+    # Handbuch des Projekts: Kapitel sagen, was jetzt gilt; die Grundsätze gehen in jeden Chat.
+    GRUNDSATZ, KAPITEL = "grundsatz", "kapitel"
+    HANDBUCH = [("", "kein Teil des Handbuchs"), (GRUNDSATZ, "Grundsätze"), (KAPITEL, "Kapitel")]
 
     projekt = models.ForeignKey(Projekt, on_delete=models.PROTECT, related_name="unterlagen")
     nummer = models.PositiveIntegerField()
@@ -1011,6 +1024,7 @@ class Unterlage(models.Model):
     ki_freigegeben = models.BooleanField("Für KI verfügbar", default=False)
     aktuelle_nr = models.PositiveIntegerField(default=0)
     angelegt_am = models.DateTimeField(auto_now_add=True)
+    handbuch = models.CharField("Handbuch", max_length=10, choices=HANDBUCH, blank=True, default="")
 
     class Meta:
         ordering = ["nummer"]
@@ -1024,6 +1038,22 @@ class Unterlage(models.Model):
     @property
     def kennung(self) -> str:
         return f"U-{self.nummer}"
+
+
+class Auftragskapitel(models.Model):
+    """Ein Auftrag beruht auf Kapiteln des Handbuchs. ``fassung`` ist die Kapitelfassung, auf der
+    er geplant wurde oder die seinem Bearbeiter zuletzt zugestellt wurde; ist die aktuelle
+    Fassung neuer, hat sich seine Grundlage geändert."""
+
+    auftrag = models.ForeignKey(Auftrag, on_delete=models.PROTECT, related_name="kapitel")
+    unterlage = models.ForeignKey(Unterlage, on_delete=models.PROTECT, related_name="auftraege")
+    fassung = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["unterlage__nummer"]
+        constraints = [
+            models.UniqueConstraint(fields=["auftrag", "unterlage"], name="auftragskapitel_einmal"),
+        ]
 
 
 class Unterlagenversion(models.Model):

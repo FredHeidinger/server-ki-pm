@@ -4,6 +4,7 @@
 <p class="oberzeile"><a href="{% url 'akte_wissen' kennung=projekt.kennung %}">Zurück zum Wissen</a> · {{ u.get_art_display }}{% if u.archiviert %} · archiviert{% endif %}</p>
 <h2>{{ u.titel }}</h2>
 {% if u.beschreibung %}<p class="gedaempft">{{ u.beschreibung }}</p>{% endif %}
+{% if u.handbuch %}<p><span class="status ok">Handbuch: {{ u.get_handbuch_display }}</span> Fassung {{ u.aktuelle_nr }} · {{ zeichen }} von {{ grenze }} Zeichen{% if u.handbuch == "grundsatz" %} · liest jeder Chat dieses Projekts{% else %} · lesen die Chats, deren Auftrag darauf beruht{% endif %}</p>{% elif u.art == "text" %}<p class="gedaempft">Quelle zum Nachlesen, kein Teil des Handbuchs.</p>{% endif %}
 
 {% if gezeigt %}
 <section class="box" aria-labelledby="h-inhalt">
@@ -27,7 +28,7 @@
   <form method="post" action="{% url 'unterlage_aktion' kennung=projekt.kennung nummer=u.nummer aktion='text' %}" class="formular">{% csrf_token %}
     <input type="hidden" name="erwartete_nr" value="{{ u.aktuelle_nr }}">
     <label for="neuer-text">Text</label><textarea id="neuer-text" name="text" rows="16" required>{{ aktuell.text }}</textarea>
-    <p class="hilfe">Speichert Fassung {{ u.aktuelle_nr|add:"1" }}; die bisherige bleibt aufrufbar.</p>
+    <p class="hilfe">Speichert Fassung {{ u.aktuelle_nr|add:"1" }}; die bisherige bleibt aufrufbar.{% if u.handbuch %} Höchstens {{ grenze }} Zeichen: bei mehr bitte ein weiteres Kapitel anlegen. Chats, die auf diesem Kapitel arbeiten, bekommen die Änderung mit ihrer nächsten Meldung.{% endif %}</p>
     <button type="submit" class="knopf">Speichern</button>
   </form>
 </details>
@@ -44,6 +45,20 @@
 {% endif %}
 {% endif %}
 
+{% if beruhen %}
+<section class="box" aria-labelledby="h-beruhen">
+  <h2 id="h-beruhen">Offene Aufträge auf diesem Kapitel <span class="zahl">{{ beruhen|length }}</span></h2>
+  <ul class="liste-schlicht">{% for b in beruhen %}<li><a href="{% url 'auftrag_detail' auftrag_id=b.a.pk %}"><span class="nr">{{ b.a.nummer }}</span> {{ b.a.titel }}</a> <span class="gedaempft">· {{ b.a.get_zustand_display }}</span>{% if b.geaendert %} <span class="status warn">Grundlage geändert</span> <span class="gedaempft">{% if not b.fassung %}dem Chat noch nicht zugestellt{% elif b.a.hat_bearbeiter %}der Chat kennt Fassung {{ b.fassung }}{% else %}geplant auf Fassung {{ b.fassung }}{% endif %}</span>{% else %} <span class="gedaempft">· auf aktuellem Stand</span>{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if eingearbeitet %}
+<section class="box" aria-labelledby="h-eingearbeitet">
+  <h2 id="h-eingearbeitet">Entscheidungen in diesem Kapitel <span class="zahl">{{ eingearbeitet|length }}</span></h2>
+  <ul class="liste-schlicht">{% for e in eingearbeitet %}<li>Fassung {{ e.eingearbeitet_fassung }}: <a href="{% url 'wissen_entscheidung' kennung=projekt.kennung nummer=e.pk %}"><span class="nr">{{ e.nummer }}</span></a> {{ e.text|truncatechars:160 }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
 <section class="box" aria-labelledby="h-fassungen">
   <h2 id="h-fassungen">Fassungen <span class="zahl">{{ versionen|length }}</span></h2>
   <ul class="liste-schlicht">{% for v in versionen %}<li>{% if v.nummer == gezeigt.nummer %}<strong>Fassung {{ v.nummer }}</strong> (angezeigt){% else %}<a href="?fassung={{ v.nummer }}">Fassung {{ v.nummer }}</a>{% endif %} · {{ v.zeitpunkt|date:"d.m.Y H:i" }} · {{ v.autor_name }}{% if v.nummer == aktuell.nummer %} · aktuell{% endif %}</li>{% endfor %}</ul>
@@ -51,6 +66,14 @@
 
 <details class="box">
   <summary>Weitere Aktionen</summary>
+  {% if u.art == "text" and not u.archiviert %}
+  <form method="post" action="{% url 'unterlage_aktion' kennung=projekt.kennung nummer=u.nummer aktion='handbuch' %}" class="formular klein">{% csrf_token %}
+    <label for="handbuch-art">Teil des Handbuchs</label>
+    <select id="handbuch-art" name="handbuch">{% for wert, name in arten %}<option value="{{ wert }}"{% if wert == u.handbuch %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+    <p class="hilfe">Kapitel und Grundsätze sagen den Chats, was jetzt gilt, und sind in der Länge begrenzt (Kapitel {{ grenzen.kapitel }}, Grundsätze {{ grenzen.grundsatz }} Zeichen). Grundsätze gibt es je Projekt einmal.</p>
+    <button type="submit" class="knopf zweit klein">Speichern</button>
+  </form>
+  {% endif %}
   <form method="post" action="{% url 'unterlage_aktion' kennung=projekt.kennung nummer=u.nummer aktion='archiv' %}" class="inline">{% csrf_token %}<input type="hidden" name="archiv" value="{% if u.archiviert %}0{% else %}1{% endif %}"><button type="submit" class="knopf zweit klein">{% if u.archiviert %}Zurückholen{% else %}Archivieren{% endif %}</button></form>
   <p class="hilfe">Archivierte Texte und Links erscheinen nicht mehr im Kontext neuer Chats.</p>
 </details>

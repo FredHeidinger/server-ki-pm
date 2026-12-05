@@ -23,6 +23,7 @@ from . import (
     akte,
     auftragsaktionen,
     dienst,
+    handbuch,
     lieferungen,
     ordnersperren,
     sicherung,
@@ -54,6 +55,7 @@ from .models import (
     Modul,
     OrdnerAnfrage,
     Projekt,
+    Unterlage,
 )
 
 # --- Anmeldung mit Begrenzung ------------------------------------------------------------
@@ -847,7 +849,45 @@ def _auftrag_kontext(request: HttpRequest, auftrag: Auftrag) -> dict:
         "arbeitsorte": auftrag.projekt.arbeitsorte.filter(aktiv=True, bestaetigt=True),
         "arbeitsort_form": ArbeitsortForm(prefix="ort"),
         "werkbank": views_werkbank.auftrag_daten(auftrag) if _akteur(request).ist_owner else None,
+        **_handbuch_am_auftrag(auftrag),
     }
+
+
+def _handbuch_am_auftrag(auftrag: Auftrag) -> dict:
+    """Kapitel, auf denen der Auftrag beruht, und ob sie seither geändert wurden; dazu die
+    Auswahl zum Zuordnen (Häkchenliste, ohne JavaScript)."""
+    stand = handbuch.fuer_auftrag(auftrag) or {"kapitel": [], "grundlage_geaendert": False}
+    gewaehlt = {k["kennung"] for k in stand["kapitel"]}
+    wahl = [
+        {"u": u, "gewaehlt": u.kennung in gewaehlt}
+        for u in handbuch.teile(auftrag.projekt)
+        if u.handbuch == Unterlage.KAPITEL
+    ]
+    return {
+        "handbuch": stand,
+        "kapitelwahl": wahl,
+        "hat_bearbeiter": auftrag.hat_bearbeiter,
+        "zustellbar": handbuch.zustellbar(auftrag),
+    }
+
+
+@login_required
+@require_POST
+def auftrag_kapitel(request: HttpRequest, auftrag_id: int) -> HttpResponse:
+    """Kapitel des Handbuchs zuordnen, auf denen der Auftrag beruht. Wie beim Meilenstein:
+    ändert weder Revision noch Freigabe."""
+    auftrag = _auftrag_oder_404(auftrag_id)
+    nummern = [int(x) for x in request.POST.getlist("kapitel") if x.isdecimal()]
+    kapitel = list(auftrag.projekt.unterlagen.filter(pk__in=nummern))
+    try:
+        handbuch.auftrag_kapitel_setzen(_akteur(request), auftrag, kapitel)
+    except dienst.KeinZugriff as fehler:
+        raise Http404 from fehler
+    except dienst.DienstFehler as fehler:
+        messages.error(request, str(fehler))
+    else:
+        messages.success(request, "Kapitel gespeichert. Revision und Freigabe bleiben.")
+    return redirect("auftrag_detail", auftrag_id=auftrag.pk)
 
 
 @login_required

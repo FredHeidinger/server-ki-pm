@@ -25,6 +25,15 @@ PROTOKOLLE = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
 ANWEISUNGEN = (
     "Server-KI-PM ist Freds zentrale Projektsteuerung. Du arbeitest als sein Assistent. "
+    "Was in einem Projekt gilt, steht in seinem Handbuch: Grundsätze und Kapitel mit Fassung, "
+    "nicht in der Liste der Entscheidungen. kipm_uebernehmen und kipm_lesen liefern unter "
+    "handbuch die Grundsätze und die Kapitel deines Auftrags; lies sie, bevor du arbeitest. "
+    "Jede Antwort auf kipm_fortschritt nennt unter handbuch, ob sich deine Grundlage geändert "
+    "hat (grundlage_geaendert) und was: dann zuerst das lesen und Fred sagen, was an deiner "
+    "bisherigen Arbeit nicht mehr passt. Das Handbuch gilt vor älteren Entscheidungen und vor "
+    "dem, was du dir gemerkt hast. Eine Entscheidung ist eine Änderung an einem Kapitel: "
+    "kapitel (U-n), alt (bisheriger Wortlaut) und neu in kipm_entscheidung_fragen oder, nach "
+    "Freds Ja, kipm_entscheidung_eintragen. "
     "Für die bisherigen Werkzeuge gilt: Frag Fred, bevor du in KI-PM etwas anlegst oder änderst "
     "(Aufträge, Issues, "
     "Entscheidungen, Texte, Meilensteine, Projekte, alles andere auch), und warte auf seine "
@@ -81,10 +90,19 @@ ANWEISUNGEN = (
     "ein neues Issue vor. Sagt Fred, du sollst bei einem Auftrag weitermachen, dessen Chat beendet "
     "ist: nicht neu übernehmen, sondern kipm_lesen und sofort kipm_fortschritt, dass du "
     "weitermachst. Am Ende einer Sitzung nennst du Fred das Offene und trägst nur ein, was "
-    "er bestätigt. Für einen neuen Chat zuerst kipm_projektkontext lesen (alle Teile). "
+    "er bestätigt. Ohne Auftrag gibt kipm_projektkontext den Überblick: Grundsätze, "
+    "Inhaltsverzeichnis der Kapitel und was noch nicht im Handbuch steht. "
     "Entscheidungen trägst du nach Freds Ja mit kipm_entscheidung_eintragen ein (Entscheidung und "
-    "Warum), die Projektbeschreibung mit kipm_profil_aendern, Texte mit kipm_text_anlegen und "
-    "kipm_text_aendern; das gilt sofort, steht im Verlauf und im Kontext jedes neuen Chats. "
+    "Warum; hat das Projekt ein Handbuch, immer mit kapitel, alt und neu), die "
+    "Projektbeschreibung mit kipm_profil_aendern, Texte mit kipm_text_anlegen und "
+    "kipm_text_aendern; das gilt sofort und steht im Verlauf. Kapitel legst du mit "
+    "kipm_text_anlegen und handbuch=kapitel an (handbuch=grundsatz für die Grundsätze, je "
+    "Projekt einmal); sie enthalten nur, was jetzt gilt, sind begrenzt und werden geteilt statt "
+    "verlängert. Arbeitest du bestehende Entscheidungen in ein Kapitel ein, nennst du sie in "
+    "kipm_text_aendern unter eingearbeitet (E-n): Sie verlassen damit den Lesepfad. Einem Auftrag "
+    "gibst du mit kapitel (U-n) in kipm_auftrag_anlegen oder kipm_planen die ein bis drei "
+    "Kapitel mit, auf denen er beruht. Ändert dein Auftrag, was gilt, schlägst du Fred vor dem "
+    "kipm_ergebnis die Kapiteländerung vor. "
     "Meilensteine haben nur Name und Datum (kipm_meilenstein_anlegen, kipm_meilenstein_aendern); "
     "Aufträge ordnest du mit meilenstein (z. B. M-3) in kipm_auftrag_anlegen oder kipm_planen zu, "
     "den Fortschritt zählt KI-PM selbst. Termine setzt du mit faellig (JJJJ-MM-TT) in "
@@ -163,6 +181,28 @@ _LIEFERKETTEN_BESTAETIGT = {
     "description": "Nur nach Freds ausdrücklichem Ja: Lieferketten trennen (siehe Ablehnung)",
 }
 _LISTE = {"type": "array", "items": {"type": "string"}}
+_HANDBUCH = {
+    "type": "string",
+    "enum": ["kapitel", "grundsatz", "kein"],
+    "description": "Teil des Handbuchs: kapitel (was in einem Bereich jetzt gilt, begrenzt) "
+    "oder grundsatz (je Projekt einmal, geht in jeden Chat); kein nimmt ihn heraus",
+}
+_KAPITEL = {
+    "type": "string",
+    "description": "Kapitel des Handbuchs, das sich ändert (U-n aus kipm_projektakte)",
+}
+_ALT = {
+    "type": "string",
+    "description": "Bisheriger Wortlaut im Kapitel, wörtlich und genau einmal vorhanden; leer, "
+    "wenn nur etwas dazukommt",
+}
+_NEU = {"type": "string", "description": "Neuer Wortlaut im Kapitel; leer streicht alt"}
+_AUFTRAGSKAPITEL = {
+    "type": "array",
+    "items": {"type": "string"},
+    "description": "Kapitel des Handbuchs, auf denen der Auftrag beruht (U-n, ein bis drei); "
+    "ersetzt die bisherige Zuordnung, ohne neue Revision",
+}
 _KRITERIEN = {
     "description": (
         "Abnahmekriterien als strukturierte Liste. eigen prüft der Auftrag selbst. "
@@ -370,6 +410,13 @@ WERKZEUGE = [
             "erwartete_version": {"type": "integer"},
             "text": _TEXT,
             "grund": _TEXT,
+            "handbuch": _HANDBUCH,
+            "eingearbeitet": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Entscheidungen (E-n), deren Inhalt mit dieser Fassung im "
+                "Kapitel steht; sie verlassen den Lesepfad",
+            },
         },
         ["unterlage", "erwartete_version", "text", "grund"],
     ),
@@ -411,6 +458,7 @@ WERKZEUGE = [
             "schreibumfang": _LISTE,
             "quellen": _TEXT,
             "abnahmekriterien": _KRITERIEN,
+            "kapitel": _AUFTRAGSKAPITEL,
             "nur_mensch": {"type": "boolean"},
             "freigeben": {
                 "type": "boolean",
@@ -447,7 +495,9 @@ WERKZEUGE = [
     (
         "kipm_lesen",
         "Auftrag vollständig lesen: Ziel, Schreibumfang, Abnahmekriterien, Revision, Meldungen, "
-        "fuer_freigabe_fehlt. kriterien enthält Erfüllbarkeit und zugeordnete Entscheidung. "
+        "fuer_freigabe_fehlt. handbuch enthält die Grundsätze und die Kapitel des Auftrags im "
+        "Wortlaut und nennt, was sich seit Planung oder letzter Meldung geändert hat. "
+        "kriterien enthält Erfüllbarkeit und zugeordnete Entscheidung. "
         "auftragsregeln nennt Kennung und Stand des Projekttexts. ordnersperre zeigt Halter "
         "und Ablauf; blockadegrund nennt festgefahrene Aufträge.",
         {"auftrag": _AUFTRAG},
@@ -485,6 +535,7 @@ WERKZEUGE = [
             "prioritaet": {"type": "string", "enum": ["hoch", "mittel", "niedrig"]},
             "art": {"type": "string", "enum": ["auftrag", "issue", "integration"]},
             "anlass": _TEXT,
+            "kapitel": _AUFTRAGSKAPITEL,
             "freigeben": {"type": "boolean"},
             "lieferketten_bestaetigt": _LIEFERKETTEN_BESTAETIGT,
         },
@@ -685,7 +736,8 @@ WERKZEUGE = [
     ),
     (
         "kipm_uebernehmen",
-        "Freigegebenen Auftrag samt Arbeitsordner für 60 Minuten exklusiv übernehmen. "
+        "Freigegebenen Auftrag samt Arbeitsordner für 60 Minuten exklusiv übernehmen. Die "
+        "Antwort trägt unter handbuch die Grundsätze und die Kapitel des Auftrags: zuerst lesen. "
         "Automatische Läufe setzen unbeaufsichtigt=true. Menschenschritte warten dann auf Fred. "
         "Nur Freds PC-Chat kann mit ordnersperre_uebernehmen=true und Freds wörtlicher Zustimmung "
         "in fred_sagte einen anderen Halter ablösen. Im Verlauf wird die Zustimmung dokumentiert.",
@@ -701,6 +753,8 @@ WERKZEUGE = [
     (
         "kipm_fortschritt",
         "Fortschritt melden oder dieselbe Bearbeitung fortsetzen. Verlängert die Ordnersperre. "
+        "Die Antwort nennt unter handbuch, ob sich ein Kapitel des Auftrags geändert hat "
+        "(grundlage_geaendert), mit alt → neu und dem aktuellen Kapiteltext. "
         "kriterien_erfuellt enthält die vollständige Liste jetzt erfüllter Kriteriennummern aus "
         "kipm_lesen. Nach drei Sitzungsenden ohne Zuwachs wartet der Auftrag auf Fred.",
         {
@@ -842,8 +896,10 @@ WERKZEUGE = [
     ),
     (
         "kipm_projektkontext",
-        "Projektkontext für einen neuen Chat: Beschreibung, alle Entscheidungen, Texte und Links "
-        "des Projekts, aktive Aufträge, Meilensteine. Mit auftrag den vollständigen "
+        "Projektkontext für einen neuen Chat: Beschreibung, Handbuch (Grundsätze, Kapitel des "
+        "Auftrags, Inhaltsverzeichnis), Entscheidungen, die noch nicht im Handbuch stehen, "
+        "aktive Aufträge, Meilensteine; ohne Handbuch alle Entscheidungen, Texte und Links. "
+        "Mit auftrag den vollständigen "
         "Arbeitsauftrag einbinden; bei mehreren Teilen kontext_id und teil angeben "
         "und alle Teile lesen, bevor du dich darauf stützt",
         {
@@ -919,14 +975,15 @@ WERKZEUGE = [
     ),
     (
         "kipm_text_anlegen",
-        "Text des Projekts anlegen (Notiz, Beschreibung, Konzept); gilt sofort und steht im "
-        "Kontext jedes neuen Chats",
-        {"titel": _TEXT, "text": _TEXT, "zweck": _TEXT},
+        "Text des Projekts anlegen (Notiz, Beschreibung, Konzept); gilt sofort. Mit handbuch "
+        "ein Kapitel oder die Grundsätze des Handbuchs",
+        {"titel": _TEXT, "text": _TEXT, "zweck": _TEXT, "handbuch": _HANDBUCH},
         ["titel", "text"],
     ),
     (
         "kipm_entscheidungen",
-        "Entscheidungen des Projekts (Entscheidung, Warum, Seit, Stand)",
+        "Entscheidungen des Projekts (Entscheidung, Warum, Seit, Stand); eingearbeitet nennt "
+        "Kapitel und Fassung, in der sie im Handbuch steht",
         {},
         [],
     ),
@@ -937,6 +994,9 @@ WERKZEUGE = [
         {
             "entscheidung": {"type": "string", "description": "Was gilt, in einem Satz"},
             "warum": {"type": "string", "description": "Begründung"},
+            "kapitel": _KAPITEL,
+            "alt": _ALT,
+            "neu": _NEU,
         },
         ["entscheidung"],
     ),
@@ -947,6 +1007,9 @@ WERKZEUGE = [
         {
             "frage": {"type": "string", "description": "Was Fred entscheiden soll"},
             "warum": {"type": "string", "description": "Warum das jetzt ansteht"},
+            "kapitel": _KAPITEL,
+            "alt": _ALT,
+            "neu": _NEU,
         },
         ["frage"],
     ),
@@ -961,6 +1024,9 @@ WERKZEUGE = [
             "warum": _TEXT,
             "zurueckziehen": {"type": "boolean"},
             "grund": _TEXT,
+            "kapitel": _KAPITEL,
+            "alt": _ALT,
+            "neu": _NEU,
         },
         ["entscheidung", "stand"],
     ),
@@ -1041,8 +1107,14 @@ _PFLEGEWERKZEUGE = {
         ("revision", "zweck", "zielgruppe", "nicht_ziele", "entwicklungsstufe", "phase")
         + ("beschreibung",),
     ),
-    "kipm_entscheidung_eintragen": ("api_entscheidung_eintragen", ("entscheidung", "warum")),
-    "kipm_entscheidung_fragen": ("api_entscheidung_fragen", ("frage", "warum")),
+    "kipm_entscheidung_eintragen": (
+        "api_entscheidung_eintragen",
+        ("entscheidung", "warum", "kapitel", "alt", "neu"),
+    ),
+    "kipm_entscheidung_fragen": (
+        "api_entscheidung_fragen",
+        ("frage", "warum", "kapitel", "alt", "neu"),
+    ),
     "kipm_meilenstein_anlegen": ("api_meilenstein_anlegen", ("name", "datum")),
     "kipm_meilenstein_aendern": (
         "api_meilenstein_aendern",
@@ -1408,7 +1480,7 @@ def werkzeug_ausfuehren(schluessel: str, request: HttpRequest, name: str, a: dic
         nr = str(a.get("unterlage", "")).upper().removeprefix("U-")
         if not nr.isdigit():
             raise _Ungueltig(f"Ungültige Unterlage: {a.get('unterlage')}")
-        felder = _felder(a, ("erwartete_version", "text", "grund"))
+        felder = _felder(a, ("erwartete_version", "text", "grund", "handbuch", "eingearbeitet"))
         return rufe(reverse("api_unterlage_version", kwargs={"nummer": int(nr)}), felder)
     if name in _PFLEGEWERKZEUGE:
         url_name, felder = _PFLEGEWERKZEUGE[name]
@@ -1422,6 +1494,7 @@ def werkzeug_ausfuehren(schluessel: str, request: HttpRequest, name: str, a: dic
         felder = ("titel", "modul", "prioritaet", "art", "erzwingen", "ziel", "nicht_ziele")
         felder += ("arbeitsort", "schreibumfang", "quellen", "abnahmekriterien")
         daten = _felder(a, (*felder, "freigeben", "meilenstein", "faellig", "nur_mensch"))
+        daten |= _felder(a, ("kapitel",))
         daten["beschreibung"] = a.get("text", "")
         return rufe(reverse("api_auftrag_anlegen"), daten)
     if name == "kipm_projektkontext":
@@ -1462,13 +1535,16 @@ def werkzeug_ausfuehren(schluessel: str, request: HttpRequest, name: str, a: dic
             raise _Ungueltig(f"Ungültige Unterlage: {a.get('unterlage')}")
         return rufe(reverse("api_unterlage", kwargs={"nummer": int(nr)}))
     if name == "kipm_text_anlegen":
-        return rufe(reverse("api_unterlage_entwurf"), _felder(a, ("titel", "text", "zweck")))
+        return rufe(
+            reverse("api_unterlage_entwurf"), _felder(a, ("titel", "text", "zweck", "handbuch"))
+        )
     if name == "kipm_entscheidungen":
         return rufe(reverse("api_entscheidungen"))
     if name == "kipm_meilensteine":
         return rufe(reverse("api_meilensteine"))
     if name == "kipm_entscheidung_aendern":
         daten = _felder(a, ("entscheidung", "stand", "warum", "zurueckziehen", "grund"))
+        daten |= _felder(a, ("kapitel", "alt", "neu"))
         if a.get("text") is not None:
             daten["entscheidung_text"] = a["text"]
         return rufe(reverse("api_entscheidung_aendern"), daten)

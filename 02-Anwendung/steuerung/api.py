@@ -25,6 +25,7 @@ from . import (
     auftragsaktionen,
     auftragsregeln,
     dienst,
+    handbuch,
     lieferungen,
     ordnersperren,
     regelpruefung,
@@ -45,6 +46,7 @@ from .models import (
     Meldung,
     Modul,
     Projekt,
+    Unterlage,
 )
 
 
@@ -145,11 +147,21 @@ def _sitzungseintrag(a: Auftrag, uebernehmbar: set[int]) -> dict:
 
 def _wartet_eintrag(x: Auftrag | Entscheidung) -> dict:
     if isinstance(x, Entscheidung):
+        text = akte._bereinigt(x.text)
+        if x.kapitel_id:
+            alt = akte._bereinigt(x.alt) or "(neu)"
+            neu = akte._bereinigt(x.neu) or "(entfällt)"
+            text += (
+                f" | Änderung an {x.kapitel.kennung} „{akte._bereinigt(x.kapitel.titel)}“: "
+                f"„{alt}“ → „{neu}“"
+            )
+            if handbuch.entscheidung_stand(x)["grundlage_geaendert"]:
+                text += " | Das Kapitel wurde seit der Frage geändert."
         return {
             "art": "entscheidung",
             "nummer": x.nummer,
             "titel": akte._bereinigt(x.titel),
-            "text": akte._bereinigt(x.text),
+            "text": text,
             "faellig": None,
         }
     frage = None
@@ -211,6 +223,7 @@ def sitzungsstart(request: HttpRequest) -> JsonResponse:
         "weitere": 0,
         "ausgeblendet": 0,
         "wartet": [],
+        "handbuch": None,
     }
     if projekt is None:
         return JsonResponse(antwort)
@@ -226,6 +239,7 @@ def sitzungsstart(request: HttpRequest) -> JsonResponse:
             "weitere": max(len(offen) - SITZUNGSSTART_OFFEN, 0),
             "ausgeblendet": len(dienst.offene_eintraege(projekt)) - len(offen) if modul else 0,
             "wartet": [_wartet_eintrag(x) for x in akte.wartet_liste(projekt, modul)],
+            "handbuch": handbuch.fuer_sitzung(projekt, bindung),
         }
     )
     return JsonResponse(antwort)
@@ -524,6 +538,7 @@ def _auftrag_json(auftrag: Auftrag, mit_details: bool = False, *, alle_halter=Fa
             }
         )
     if mit_details:
+        daten["handbuch"] = handbuch.fuer_auftrag(auftrag)
         daten.update(lieferungen.details(auftrag))
         daten["lieferersatz"] = lieferungen.ersatz_liste(auftrag)
         daten["aktionsvorschlaege"] = [
@@ -665,21 +680,25 @@ def auftrag_anlegen(request: HttpRequest, daten: dict) -> JsonResponse:
         planung["arbeitsort"] = _nach_kennung(
             Arbeitsort, projekt, daten["arbeitsort"], "Arbeitsort"
         )
-    auftrag = dienst.auftrag_anlegen(
-        request.akteur,
-        projekt,
-        titel=str(daten.get("titel", "")),
-        beschreibung=str(daten.get("beschreibung", "")),
-        modul=modul,
-        prioritaet=prioritaet,
-        erzwingen=bool(daten.get("erzwingen", False)),
-        typ=str(daten.get("art") or Auftrag.TYP_AUFTRAG),
-        planung=planung,
-        freigeben=bool(daten.get("freigeben", False)),
-        meilenstein=_meilenstein(projekt, daten.get("meilenstein")),
-        faellig=daten.get("faellig"),
-        nur_mensch=daten.get("nur_mensch", False),
-    )
+    kapitel = _kapitelliste(projekt, daten.get("kapitel"))
+    with transaction.atomic():
+        auftrag = dienst.auftrag_anlegen(
+            request.akteur,
+            projekt,
+            titel=str(daten.get("titel", "")),
+            beschreibung=str(daten.get("beschreibung", "")),
+            modul=modul,
+            prioritaet=prioritaet,
+            erzwingen=bool(daten.get("erzwingen", False)),
+            typ=str(daten.get("art") or Auftrag.TYP_AUFTRAG),
+            planung=planung,
+            freigeben=bool(daten.get("freigeben", False)),
+            meilenstein=_meilenstein(projekt, daten.get("meilenstein")),
+            faellig=daten.get("faellig"),
+            nur_mensch=daten.get("nur_mensch", False),
+        )
+        if kapitel:
+            handbuch.auftrag_kapitel_setzen(request.akteur, auftrag, kapitel)
     return JsonResponse(
         {"ok": True, "auftrag": _auftrag_json(auftrag, mit_details=True)}, status=201
     )
@@ -816,6 +835,9 @@ def uebernehmen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonRespo
     ersetzen = daten.get("ordnersperre_uebernehmen", False)
     if ersetzen is True and akteur.ist_assistent:
         akteur = _fred_akteur(akteur, daten)
+    # Vor der Übernahme gelesen: „geändert“ heißt hier seit der Planung. Danach wären die
+    # Grundsätze dem neuen Bearbeiter nur noch nicht zugestellt, was keine Änderung ist.
+    stand = handbuch.fuer_auftrag(auftrag)
     auftrag = dienst.auftrag_uebernehmen(
         akteur,
         auftrag,
@@ -823,7 +845,11 @@ def uebernehmen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonRespo
         unbeaufsichtigt=daten.get("unbeaufsichtigt", False),
         ordnersperre_uebernehmen=ersetzen,
     )
-    return JsonResponse({"ok": True, "auftrag": _auftrag_json(auftrag, mit_details=True)})
+    # Vermerkt wird, was diese Antwort trägt; was eben erst dazukam, folgt mit der nächsten Meldung.
+    handbuch.uebernommen(auftrag, stand)
+    antwort = _auftrag_json(auftrag, mit_details=True)
+    antwort["handbuch"] = stand
+    return JsonResponse({"ok": True, "auftrag": antwort})
 
 
 @csrf_exempt
@@ -844,7 +870,10 @@ def fortschritt(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonRespo
         kriterien_erfuellt=kriterien,
     )
     auftrag.refresh_from_db()
-    return JsonResponse({"ok": True, "auftrag": _auftrag_json(auftrag)})
+    antwort = _auftrag_json(auftrag)
+    # Jede Meldung trägt, was sich an der Grundlage geändert hat; zugestellt gilt als gelesen.
+    antwort["handbuch"] = handbuch.zustellen(auftrag)
+    return JsonResponse({"ok": True, "auftrag": antwort})
 
 
 @csrf_exempt
@@ -931,7 +960,8 @@ def ergebnis(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonResponse
     )
 
 
-def _entscheidung_json(e: Entscheidung) -> dict:
+def _entscheidung_json(e: Entscheidung, projekt: Projekt | None = None) -> dict:
+    zum_handbuch = handbuch.entscheidung_stand(e, projekt)
     return {
         "nummer": e.nummer,
         "entscheidung": e.text,
@@ -939,7 +969,38 @@ def _entscheidung_json(e: Entscheidung) -> dict:
         "seit": _zeit(e.entschieden_am),
         "zustand": e.zustand,
         "stand": e.stand,
+        **zum_handbuch,
+        **({"alt": e.alt, "neu": e.neu} if zum_handbuch["kapitel"] else {}),
     }
+
+
+def _kapitel(projekt: Projekt, wert) -> Unterlage | None:
+    """``U-n`` eines Teils des Handbuchs; leer heißt keines."""
+    if wert in (None, ""):
+        return None
+    nr = str(wert).strip().upper().removeprefix("U-")
+    u = Unterlage.objects.filter(projekt=projekt, nummer=int(nr)).first() if nr.isdigit() else None
+    if u is None:
+        raise dienst.DienstFehler(f"Kapitel „{wert}“ gibt es in diesem Projekt nicht.")
+    return u
+
+
+def _kapitelliste(projekt: Projekt, wert) -> list[Unterlage] | None:
+    """``None``: Feld nicht gesendet oder leer (Zuordnung bleibt); nur die leere Liste löst alle
+    Kapitel."""
+    if wert is None:
+        return None
+    if wert == []:
+        return []
+    if isinstance(wert, str):
+        wert = wert.replace(",", "\n").splitlines()
+    if not isinstance(wert, list):
+        raise dienst.DienstFehler("kapitel muss eine Liste von Kennungen sein (z. B. U-3).")
+    # Leere Einträge zählen nicht; bleibt nichts übrig, war das Feld leer, nicht „alle lösen“.
+    eintraege = [x for x in wert if x is not None and str(x).strip()]
+    if not eintraege:
+        return None
+    return [u for u in (_kapitel(projekt, x) for x in eintraege) if u is not None]
 
 
 @csrf_exempt
@@ -947,8 +1008,11 @@ def _entscheidung_json(e: Entscheidung) -> dict:
 @bindung_erforderlich
 @_behandeln
 def entscheidungen(request: HttpRequest) -> JsonResponse:
-    liste = akte.entscheidungen_des_projekts(_akte_projekt(request))
-    return JsonResponse({"ok": True, "entscheidungen": [_entscheidung_json(e) for e in liste]})
+    projekt = _akte_projekt(request)
+    liste = akte.entscheidungen_des_projekts(projekt)
+    return JsonResponse(
+        {"ok": True, "entscheidungen": [_entscheidung_json(e, projekt) for e in liste]}
+    )
 
 
 @csrf_exempt
@@ -959,11 +1023,15 @@ def entscheidungen(request: HttpRequest) -> JsonResponse:
 @_behandeln
 def entscheidung_eintragen(request: HttpRequest, daten: dict) -> JsonResponse:
     """Der Chat trägt nach Freds Ja eine Entscheidung seines Projekts ein; gilt sofort."""
+    projekt = _akte_projekt(request)
     e = akte.entscheidung_eintragen(
         request.akteur,
-        _akte_projekt(request),
+        projekt,
         entscheidung=str(daten.get("entscheidung", "")),
         warum=str(daten.get("warum", "")),
+        kapitel=_kapitel(projekt, daten.get("kapitel")),
+        alt=str(daten.get("alt") or ""),
+        neu=str(daten.get("neu") or ""),
     )
     return JsonResponse({"ok": True, "entscheidung": _entscheidung_json(e)}, status=201)
 
@@ -996,6 +1064,9 @@ def entscheidung_aendern(request: HttpRequest, daten: dict) -> JsonResponse:
         warum=daten.get("warum"),
         zurueckziehen=bool(daten.get("zurueckziehen")),
         grund=str(daten.get("grund", "")),
+        kapitel=_kapitel(projekt, daten.get("kapitel")),
+        alt=daten.get("alt"),
+        neu=daten.get("neu"),
     )
     return JsonResponse({"ok": True, "entscheidung": _entscheidung_json(e)})
 
@@ -1072,11 +1143,15 @@ def wissenskante_aufheben(request: HttpRequest, daten: dict) -> JsonResponse:
 @_behandeln
 def entscheidung_fragen(request: HttpRequest, daten: dict) -> JsonResponse:
     """Offene Frage an Fred; kein ``fred_sagte``, denn erst seine Antwort legt etwas fest."""
+    projekt = _akte_projekt(request)
     e = akte.entscheidung_fragen(
         request.akteur,
-        _akte_projekt(request),
+        projekt,
         frage=str(daten.get("frage", "")),
         warum=str(daten.get("warum", "")),
+        kapitel=_kapitel(projekt, daten.get("kapitel")),
+        alt=str(daten.get("alt") or ""),
+        neu=str(daten.get("neu") or ""),
     )
     return JsonResponse({"ok": True, "entscheidung": _entscheidung_json(e)}, status=201)
 
@@ -1382,6 +1457,7 @@ OHNE_PLANWIRKUNG = {
     "anfrage_kennung",
     "fred_sagte",
     "lieferketten_bestaetigt",
+    "kapitel",
 }
 
 
@@ -1432,6 +1508,9 @@ def planen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonResponse:
             )
         elif "meilenstein" in daten or "faellig" in daten:
             dienst.auftragskreis_pruefen(auftrag)
+        kapitel = _kapitelliste(auftrag.projekt, daten.get("kapitel"))
+        if kapitel is not None:
+            handbuch.auftrag_kapitel_setzen(request.akteur, auftrag, kapitel)
         if "meilenstein" in daten:
             dienst.meilenstein_zuordnen(request.akteur, auftrag, meilenstein)
         if "faellig" in daten:
@@ -1705,6 +1784,7 @@ def projektakte(request: HttpRequest) -> JsonResponse:
                 "version": v.nummer if v else None,
                 "geaendert": _zeit(v.zeitpunkt) if v else None,
                 "ki_lesbar": bool(v and akte.ki_lesbar(v)),
+                "handbuch": u.handbuch or None,
             }
         )
     return JsonResponse(
@@ -1812,6 +1892,7 @@ def unterlage_lesen(request: HttpRequest, nummer: int) -> JsonResponse:
                 "kennung": u.kennung,
                 "titel": u.titel,
                 "art": u.art,
+                "handbuch": u.handbuch or None,
                 "version": v.nummer,
                 "geaendert": _zeit(v.zeitpunkt),
                 "sha256": v.sha256 or None,
@@ -1841,9 +1922,18 @@ def unterlage_entwurf(request: HttpRequest, daten: dict) -> JsonResponse:
         titel=str(daten.get("titel", "")),
         text=str(daten.get("text", "")),
         beschreibung=str(daten.get("zweck", "")),
+        handbuch=str(daten.get("handbuch") or ""),
     )
     return JsonResponse(
-        {"ok": True, "unterlage": {"kennung": u.kennung, "version": u.aktuelle_nr}}, status=201
+        {
+            "ok": True,
+            "unterlage": {
+                "kennung": u.kennung,
+                "version": u.aktuelle_nr,
+                "handbuch": u.handbuch or None,
+            },
+        },
+        status=201,
     )
 
 
@@ -1895,13 +1985,22 @@ def unterlage_version(request: HttpRequest, daten: dict, nummer: int) -> JsonRes
         erwartet = int(daten["erwartete_version"])
     except (TypeError, ValueError) as fehler:
         raise dienst.DienstFehler("erwartete_version ist keine Zahl.") from fehler
-    v = akte.unterlage_neue_textversion(
-        request.akteur,
-        u,
-        text=str(daten.get("text", "")),
-        erwartete_nr=erwartet,
-        grund=str(daten.get("grund", "")),
-    )
+    eingearbeitet = daten.get("eingearbeitet") or []
+    if not isinstance(eingearbeitet, list):
+        raise dienst.DienstFehler("eingearbeitet muss eine Liste von Entscheidungen sein (E-n).")
+    with transaction.atomic():
+        if "handbuch" in daten:
+            u = handbuch.kapitel_setzen(
+                request.akteur, u, daten["handbuch"], text=str(daten.get("text", ""))
+            )
+        v = akte.unterlage_neue_textversion(
+            request.akteur,
+            u,
+            text=str(daten.get("text", "")),
+            erwartete_nr=erwartet,
+            grund=str(daten.get("grund", "")),
+            eingearbeitet=eingearbeitet,
+        )
     return JsonResponse(
         {
             "ok": True,
@@ -1910,6 +2009,7 @@ def unterlage_version(request: HttpRequest, daten: dict, nummer: int) -> JsonRes
                 "version": v.nummer,
                 "sha256": v.sha256,
                 "herkunft": v.herkunft,
+                "handbuch": u.handbuch or None,
             },
         },
         status=201,

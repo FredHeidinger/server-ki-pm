@@ -28,6 +28,7 @@ ANTWORTFELDER = {
     "weitere",
     "ausgeblendet",
     "wartet",
+    "handbuch",
 }
 EINTRAGSFELDER = {
     "nummer",

@@ -158,11 +158,11 @@ def _auftrag(a) -> dict:
     return daten
 
 
-def _entscheidung(e: Entscheidung) -> dict:
+def _entscheidung(e: Entscheidung, projekt: Projekt | None = None) -> dict:
     return {
         "id": e.pk,
         "titel": akte._entscheidungstitel(e.text) if e.text.strip() else "",
-        **api._entscheidung_json(e),
+        **api._entscheidung_json(e, projekt),
         "verweis": e.verweis,
         "vorgeschlagen_von": e.vorgeschlagen_von_name,
         "vorgeschlagen": e.vorgeschlagen_am.isoformat(timespec="minutes"),
@@ -233,7 +233,7 @@ def _quellen(p: Projekt, ereignis_bis: int):
         "auftraege": (p.auftraege.all(), _auftrag),
         "entscheidungen": (
             Entscheidung.objects.filter(betroffene_projekte=p).distinct(),
-            _entscheidung,
+            lambda e: _entscheidung(e, p),
         ),
         "meilensteine": (p.meilensteine.all(), _meilenstein),
         "texte": (p.unterlagen.filter(art__in=_TEXTARTEN), _unterlage),

@@ -7,6 +7,7 @@ from .models import (
     Meilenstein,
     Modul,
     Projekt,
+    Unterlage,
 )
 
 # Stufen für die Anzeige an jedem Feld: Pflicht, für Freigabe nötig, optional.
@@ -299,10 +300,42 @@ class EntscheidungEintragForm(forms.Form):
         help_text="Was gilt, in einem Satz, z. B. „Es gibt keine Nutzerabnahme.“",
     )
     warum = _text("Warum", 3, "Begründung, damit spätere Chats sie verstehen.")
+    kapitel = forms.ModelChoiceField(
+        label="Ändert im Handbuch",
+        queryset=Unterlage.objects.none(),
+        required=False,
+        empty_label="nichts (steht nur als Entscheidung im Wissen)",
+        help_text="Mit Kapitel wird die Entscheidung beim Speichern dort eingearbeitet; das "
+        "Kapitel bekommt eine neue Fassung.",
+    )
+    alt = _text(
+        "Bisheriger Wortlaut im Kapitel",
+        2,
+        "Wörtlich aus dem Kapitel kopiert; er wird ersetzt. Leer: der neue Wortlaut wird "
+        "angehängt.",
+    )
+    neu = _text("Neuer Wortlaut im Kapitel", 2, "So steht es danach im Kapitel.")
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, kapitel=(), **kwargs):
         super().__init__(*args, **kwargs)
+        teile = list(kapitel)
+        if teile:
+            self.fields["kapitel"].queryset = Unterlage.objects.filter(
+                pk__in=[u.pk for u in teile]
+            ).order_by("nummer")
+            self.fields["kapitel"].label_from_instance = lambda u: f"{u.kennung} {u.titel}"
+        else:
+            for name in ("kapitel", "alt", "neu"):
+                del self.fields[name]
         _stufen(self)
+
+    def clean(self):
+        daten = super().clean()
+        if daten.get("kapitel") is None and (daten.get("alt") or daten.get("neu")):
+            self.add_error("kapitel", "Bitte das Kapitel wählen, das sich ändern soll.")
+        if daten.get("kapitel") is not None and not daten.get("neu") and not daten.get("alt"):
+            self.add_error("neu", "Bitte den neuen Wortlaut angeben.")
+        return daten
 
 
 class ProfilForm(forms.Form):
@@ -346,6 +379,13 @@ class UnterlageTextForm(forms.Form):
     titel = forms.CharField(label="Titel", max_length=200)
     beschreibung = forms.CharField(label="Kurzer Zweck", max_length=300, required=False)
     text = forms.CharField(label="Text", widget=forms.Textarea(attrs={"rows": 14}))
+    handbuch = forms.ChoiceField(
+        label="Teil des Handbuchs",
+        choices=Unterlage.HANDBUCH,
+        required=False,
+        help_text="Kapitel und Grundsätze sagen den Chats, was jetzt gilt, und sind in der "
+        "Länge begrenzt. Alles andere ist eine Quelle zum Nachlesen.",
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
