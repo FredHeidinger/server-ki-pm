@@ -181,7 +181,8 @@ def _ausfuehren(akteur: Akteur, v: Aktionsvorschlag, auftrag: Auftrag) -> None:
         **werte,
     )
     if v.plan.get("freigeben"):
-        dienst.auftrag_freigeben(akteur, Auftrag.objects.get(pk=auftrag.pk))
+        # Ein Neuschnitt setzt einen schon freigegebenen Auftrag fort: keine neue Kapitelprüfung.
+        dienst.auftrag_freigeben(akteur, Auftrag.objects.get(pk=auftrag.pk), ohne_kapitel=True)
 
 
 def _hinweise(v: Aktionsvorschlag, vorher: Auftrag, nachher: Auftrag) -> list[str]:

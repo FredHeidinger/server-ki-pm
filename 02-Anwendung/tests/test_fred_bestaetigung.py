@@ -37,6 +37,7 @@ LESEN = {
     "kipm_meilensteine",
     "kipm_verschiebeziele",
     "kipm_verschieben_pruefen",
+    "kipm_pflegeregeln",
 }
 ARBEIT = {
     "kipm_uebernehmen",
@@ -85,6 +86,7 @@ AENDERND = {
     "kipm_verschieben",
     "kipm_wissenskante_setzen",
     "kipm_wissenskante_aufheben",
+    "kipm_pflegeregeln_aendern",
 }
 
 
@@ -239,6 +241,11 @@ def bestand(client, akteur, projekt, bindung, pc_zugang):
             "meilenstein": meilenstein["nummer"],
             "revision": meilenstein["revision"],
             "name": "Umbenannter Meilenstein",
+        },
+        "kipm_pflegeregeln_aendern": {
+            "text": "1. Frag Fred zuerst.",
+            "erwartete_fassung": 1,
+            "grund": "Probe",
         },
     }
 
@@ -579,20 +586,26 @@ def test_fred_von_hand_braucht_das_feld_nicht(owner_client, projekt):
 
 
 def test_anweisungen_fordern_das_fragen():
-    text = mcp.ANWEISUNGEN
+    """Die Regel für jeden Chat steht in den Pflegeregeln, die W1-Sonderregel bei ihren Werkzeugen."""
+    text = mcp.anweisungen()
     assert "Frag Fred, bevor du" in text and "fred_sagte" in text
     assert "Erfinde sie nie" in text
-    assert "W2 (Chat → Werkbank direkt)" in text
-    assert "ausschließlich eine vom Owner gespeicherte" in text
-    assert "fehlende Rechte verlangen eine echte Rückfrage" in text
-    assert "trägst du Offenes" not in text
+    schild = {w["name"]: w["description"] for w in mcp.werkzeugliste()}
+    assert "W2 (Chat → Werkbank direkt)" in schild["kipm_w1_erlaubnisse"]
+    assert "ausschließlich eine vom Owner gespeicherte" in schild["kipm_w1_auftrag_anlegen"]
+    for name in ("kipm_w1_auftrag_anlegen", "kipm_w1_auftrag_aktion"):
+        assert "kipm_w1_erlaubnisse" in schild[name], name
+        assert "echte Rückfrage" in schild[name], name
+    assert "fehlende Rechte verlangen eine echte Rückfrage" in schild["kipm_w1_auftrag_anlegen"]
+    assert "trägst du Offenes" not in text + " ".join(schild.values())
 
 
 def test_kein_werkzeug_verspricht_direktes_aendern():
     for name, beschreibung, *_ in mcp.WERKZEUGE:
         if name == "kipm_modul_aendern":  # „direkt unter das Projekt“ meint den Modulbaum
             continue
-        assert "direkt" not in beschreibung, name
+        # „W2 (Chat → Werkbank direkt)“ ist der Name eines Wegs, kein Versprechen des Werkzeugs.
+        assert "direkt" not in beschreibung.replace("W2 (Chat → Werkbank direkt)", ""), name
 
 
 def test_kontext_nennt_die_regel(client, bindung, projekt):

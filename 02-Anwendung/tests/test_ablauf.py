@@ -274,12 +274,18 @@ def test_gleiche_abschlussregel_ueber_http_und_mcp(client, owner, akteur, projek
 
 
 def test_mcp_anweisungen_beschreiben_den_neuen_ablauf():
-    from steuerung.mcp import ANWEISUNGEN, WERKZEUGE
+    from steuerung import pflegeregeln
+    from steuerung.mcp import WERKZEUGE, werkzeugliste
 
-    for teil in ("Nutzerabnahme gibt es nicht", "Freds Anweisung", "freigeben=true", "erledigt"):
-        assert teil.lower() in ANWEISUNGEN.lower(), teil
-    assert "ohne automatische Tests" in ANWEISUNGEN
-    assert "Abnehmen macht Fred" not in ANWEISUNGEN
+    # Für jeden Chat steht es in den Pflegeregeln, der Ablauf bei seinen Werkzeugen.
+    schild = {w["name"]: w["description"] for w in werkzeugliste()}
+    assert "Freds Anweisung" in pflegeregeln.AUSLIEFERUNG
+    assert "Nutzerabnahme gibt es nicht" in schild["kipm_auftraege"]
+    for name in ("kipm_auftrag_anlegen", "kipm_planen"):
+        assert "freigeben=true" in schild[name] and "Freds Anweisung" in schild[name], name
+    assert "erledigt" in schild["kipm_ergebnis"]
+    assert "ohne automatische Tests" in schild["kipm_ergebnis"]
+    assert "Abnehmen macht Fred" not in pflegeregeln.AUSLIEFERUNG + " ".join(schild.values())
     ergebnis = next(w for w in WERKZEUGE if w[0] == "kipm_ergebnis")
     assert "fehlgeschlagen" in ergebnis[2] and "pruefungen" not in ergebnis[3]
     anlegen = next(w for w in WERKZEUGE if w[0] == "kipm_auftrag_anlegen")

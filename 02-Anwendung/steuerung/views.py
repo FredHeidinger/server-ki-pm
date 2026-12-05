@@ -26,6 +26,7 @@ from . import (
     handbuch,
     lieferungen,
     ordnersperren,
+    pflegeregeln,
     sicherung,
     views_delegation,
     views_werkbank,
@@ -38,6 +39,7 @@ from .forms import (
     EigenesErgebnisForm,
     GitHubSchluesselForm,
     ModulForm,
+    PflegeregelnForm,
     ProjektForm,
     WunschForm,
     listen_zusammenfuehren,
@@ -1411,10 +1413,70 @@ def verbindungen(request: HttpRequest) -> HttpResponse:
             "projekte": Projekt.objects.filter(aktiv=True).order_by("name"),
             "github": abgleich.zugang_anzeige(_akteur(request)),
             "github_form": GitHubSchluesselForm(prefix="g"),
+            "pflege": _pflegeregeln_anzeige(request),
             **views_werkbank.verwaltung(request),
             **views_delegation.verwaltung(request),
             **_zugaenge(ChatBindung.objects.exclude(art=ChatBindung.ART_WERKBANK)),
         },
+    )
+
+
+def _pflegeregeln_anzeige(request: HttpRequest) -> dict:
+    """Geltende Pflegeregeln mit Fassung, Länge und den letzten Änderungen."""
+    fassung, text = pflegeregeln.aktuell()
+    return {
+        "fassung": fassung,
+        "text": text,
+        "laenge": len(text),
+        "grenze": pflegeregeln.GRENZE,
+        "verlauf": pflegeregeln.verlauf(),
+        "owner": _akteur(request).ist_owner,
+    }
+
+
+@login_required
+def pflegeregeln_seite(request: HttpRequest) -> HttpResponse:
+    """Fred ändert den Eintrag für alle Projekte; jede Änderung ist eine neue Fassung."""
+    konflikt = False
+    if request.method == "POST":
+        form = PflegeregelnForm(request.POST, grenze=pflegeregeln.GRENZE)
+        if form.is_valid():
+            try:
+                zeile = pflegeregeln.aendern(_akteur(request), **form.cleaned_data)
+            except dienst.Konflikt:
+                # Jemand hat inzwischen gespeichert: Freds Text bleibt im Feld, die Seite zeigt
+                # den geltenden Wortlaut, und das nächste Speichern ersetzt ihn bewusst.
+                konflikt = True
+                daten = request.POST.copy()
+                daten["erwartete_fassung"] = str(pflegeregeln.aktuell()[0])
+                form = PflegeregelnForm(daten, grenze=pflegeregeln.GRENZE)
+                form.is_valid()
+                form.add_error(
+                    None,
+                    "Die Pflegeregeln wurden inzwischen geändert; noch nichts gespeichert. Dein "
+                    "Text steht unten im Feld, der jetzt geltende Wortlaut darüber. „Als neue "
+                    "Fassung speichern“ ersetzt ihn durch deinen Text.",
+                )
+            except dienst.DienstFehler as fehler:
+                form.add_error(None, str(fehler))
+            else:
+                messages.success(
+                    request,
+                    f"Pflegeregeln gespeichert als Fassung {zeile.fassung}. Jeder neue Chat "
+                    "bekommt sie ab jetzt; laufende Chats erst nach einem Neustart.",
+                )
+                return redirect(reverse("verbindungen") + "#pflegeregeln")
+        anzeige = _pflegeregeln_anzeige(request)
+    else:
+        anzeige = _pflegeregeln_anzeige(request)
+        form = PflegeregelnForm(
+            initial={"text": anzeige["text"], "erwartete_fassung": anzeige["fassung"]},
+            grenze=pflegeregeln.GRENZE,
+        )
+    return render(
+        request,
+        "steuerung/pflegeregeln.html",
+        {"form": form, "pflege": anzeige, "konflikt": konflikt},
     )
 
 

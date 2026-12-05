@@ -449,9 +449,9 @@ def test_mcp_planen_ordnet_kapitel_ohne_neue_revision(
 def test_anweisungen_nennen_das_handbuch_vor_der_abschneidestelle():
     """Claude Code schneidet die Server-Anweisungen nach rund 2000 Zeichen ab; der Satz zum
     Handbuch muss davor stehen."""
-    assert "Handbuch" in mcp.ANWEISUNGEN[:1200]
-    assert "grundlage_geaendert" in mcp.ANWEISUNGEN[:1200]
-    assert "zuerst kipm_projektkontext lesen (alle Teile)" not in mcp.ANWEISUNGEN
+    assert "Handbuch" in mcp.anweisungen()[:1200]
+    assert "grundlage_geaendert" in mcp.anweisungen()[:1200]
+    assert "zuerst kipm_projektkontext lesen (alle Teile)" not in mcp.anweisungen()
 
 
 # --- Befunde der Gegenprüfung -------------------------------------------------------------------

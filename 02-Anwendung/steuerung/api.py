@@ -28,6 +28,7 @@ from . import (
     handbuch,
     lieferungen,
     ordnersperren,
+    pflegeregeln,
     regelpruefung,
     stufenregeln,
     uebernahmevorschau,
@@ -538,7 +539,7 @@ def _auftrag_json(auftrag: Auftrag, mit_details: bool = False, *, alle_halter=Fa
             }
         )
     if mit_details:
-        daten["handbuch"] = handbuch.fuer_auftrag(auftrag)
+        daten["handbuch"] = handbuch.fuer_chat(auftrag)
         daten.update(lieferungen.details(auftrag))
         daten["lieferersatz"] = lieferungen.ersatz_liste(auftrag)
         daten["aktionsvorschlaege"] = [
@@ -696,9 +697,8 @@ def auftrag_anlegen(request: HttpRequest, daten: dict) -> JsonResponse:
             meilenstein=_meilenstein(projekt, daten.get("meilenstein")),
             faellig=daten.get("faellig"),
             nur_mensch=daten.get("nur_mensch", False),
+            kapitel=kapitel,
         )
-        if kapitel:
-            handbuch.auftrag_kapitel_setzen(request.akteur, auftrag, kapitel)
     return JsonResponse(
         {"ok": True, "auftrag": _auftrag_json(auftrag, mit_details=True)}, status=201
     )
@@ -837,7 +837,7 @@ def uebernehmen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonRespo
         akteur = _fred_akteur(akteur, daten)
     # Vor der Übernahme gelesen: „geändert“ heißt hier seit der Planung. Danach wären die
     # Grundsätze dem neuen Bearbeiter nur noch nicht zugestellt, was keine Änderung ist.
-    stand = handbuch.fuer_auftrag(auftrag)
+    stand = handbuch.fuer_chat(auftrag)
     auftrag = dienst.auftrag_uebernehmen(
         akteur,
         auftrag,
@@ -1259,6 +1259,40 @@ def projekte(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"ok": True, "projekte": [_projekt_json(p) for p in liste]})
 
 
+def _pflegeregeln_json(grund: str | None = None) -> dict:
+    fassung, text = pflegeregeln.aktuell()
+    daten: dict = {"fassung": fassung, "text": text, "grenze": pflegeregeln.GRENZE}
+    if grund is not None:
+        daten["grund"] = grund
+    return daten
+
+
+@csrf_exempt
+@require_GET
+@bindung_erforderlich
+@_behandeln
+def pflegeregeln_lesen(request: HttpRequest) -> JsonResponse:
+    """Die geltenden Pflegeregeln für alle Projekte; jeder Zugang darf sie lesen."""
+    return JsonResponse({"ok": True, "pflegeregeln": _pflegeregeln_json()})
+
+
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_fred_bestaetigt
+@_mit_wiederholungsschutz
+@_behandeln
+def pflegeregeln_aendern(request: HttpRequest, daten: dict) -> JsonResponse:
+    """Neue Fassung der Pflegeregeln durch Freds Assistenten (PC-Zugang), mit Freds Worten."""
+    zeile = pflegeregeln.aendern(
+        request.akteur,
+        daten.get("text"),
+        erwartete_fassung=daten.get("erwartete_fassung"),
+        grund=daten.get("grund"),
+    )
+    return JsonResponse({"ok": True, "pflegeregeln": _pflegeregeln_json(zeile.grund)})
+
+
 @csrf_exempt
 @require_POST
 @bindung_erforderlich
@@ -1516,7 +1550,8 @@ def planen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonResponse:
         if "faellig" in daten:
             dienst.faellig_setzen(request.akteur, auftrag, daten["faellig"])
         if daten.get("freigeben"):
-            dienst.auftrag_freigeben(request.akteur, auftrag)
+            # Die leere Liste zusammen mit der Freigabe heißt „bewusst ohne Kapitel“.
+            dienst.auftrag_freigeben(request.akteur, auftrag, ohne_kapitel=kapitel == [])
     auftrag.refresh_from_db()
     return JsonResponse({"ok": True, "auftrag": _auftrag_json(auftrag, mit_details=True)})
 

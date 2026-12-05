@@ -421,6 +421,30 @@ class GitHubSchluesselForm(forms.Form):
         _stufen(self)
 
 
+class PflegeregelnForm(forms.Form):
+    """Der Eintrag für alle Projekte, den jeder Chat zuerst bekommt (``pflegeregeln.py``)."""
+
+    text = forms.CharField(
+        label="Pflegeregeln",
+        strip=False,
+        widget=forms.Textarea(attrs={"rows": 24, "spellcheck": "true"}),
+    )
+    grund = forms.CharField(
+        label="Grund der Änderung",
+        max_length=300,
+        help_text="Ein Satz, z. B. „Regel 5 klarer gefasst“. Steht danach im Verlauf.",
+    )
+    erwartete_fassung = forms.IntegerField(widget=forms.HiddenInput)
+
+    def __init__(self, *args, grenze: int, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["text"].help_text = (
+            f"Höchstens {grenze} Zeichen, damit jedes KI-Programm sie vollständig bekommt. "
+            "Nummeriert lassen: Im Chat sagst du dann „Pflegeregel 3“."
+        )
+        _stufen(self)
+
+
 def listen_zusammenfuehren(post, *felder: str):
     """Einträge der Plus-Listen (``<feld>_eintrag``) zu Zeilen des Hauptfelds zusammenführen."""
     daten = post.copy()

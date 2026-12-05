@@ -1,0 +1,40 @@
+{% extends "steuerung/grund.html" %}
+{% block titel %}Pflegeregeln ändern{% endblock %}
+{% block brotkrumen %}<a href="{% url 'verbindungen' %}">Konto &amp; KI verbinden</a> › Pflegeregeln ändern{% endblock %}
+{% block inhalt %}
+<h1>Pflegeregeln ändern</h1>
+<p class="gedaempft">Diese Regeln bekommt jeder Chat als Erstes, in jedem Projekt. Sie gelten ab dem Speichern für jeden neuen Chat; ein laufender Chat liest sie erst nach einem Neustart. Sonderfälle einzelner Werkzeuge gehören nicht hierher: Die stehen beim Werkzeug.</p>
+
+<section class="box">
+  <h2>Fassung {{ pflege.fassung }} · {{ pflege.laenge }} von {{ pflege.grenze }} Zeichen</h2>
+  {% if konflikt %}
+  <div class="box warn" role="alert">
+    <p><strong>Jetzt gilt Fassung {{ pflege.fassung }}</strong>{% if pflege.verlauf %}, geändert von {{ pflege.verlauf.0.akteur_name }}: {{ pflege.verlauf.0.grund }}{% endif %}. Geltender Wortlaut:</p>
+    <pre class="textansicht">{{ pflege.text }}</pre>
+  </div>
+  {% endif %}
+  {% if pflege.owner %}
+  <form method="post" action="{% url 'pflegeregeln' %}" class="formular">
+    {% csrf_token %}
+    {% include "steuerung/formular_felder.html" with form=form %}
+    <div class="knopfzeile">
+      <button type="submit" class="knopf">Als neue Fassung speichern</button>
+      <a class="knopf zweit" href="{% url 'verbindungen' %}#pflegeregeln">Abbrechen</a>
+    </div>
+  </form>
+  {% else %}
+  <pre class="textansicht">{{ pflege.text }}</pre>
+  <p><button type="button" class="knopf" disabled>Als neue Fassung speichern</button> <span class="gedaempft">Ändern darf nur der Owner.</span></p>
+  {% endif %}
+</section>
+
+<section class="box">
+  <h2>Bisherige Änderungen</h2>
+  {% if pflege.verlauf %}
+  <ul class="eingang">{% for z in pflege.verlauf %}
+    <li class="eintrag"><p class="eintragtitel">Fassung {{ z.fassung }} · {{ z.erstellt_am|date:"d.m.Y H:i" }} · {{ z.akteur_name }}</p><p class="eintragtext">{{ z.grund }}</p>
+      <details><summary>Wortlaut dieser Fassung</summary><pre class="textansicht">{{ z.text }}</pre></details>
+    </li>{% endfor %}</ul>
+  {% else %}<p class="gedaempft">Noch keine Änderung: Es gilt die ausgelieferte Fassung 1.</p>{% endif %}
+</section>
+{% endblock %}

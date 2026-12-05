@@ -70,6 +70,7 @@ TABELLEN = (
     "werkbankkonflikt",
     "wissenskante",
     "auftragskapitel",
+    "pflegeregeln",
     "githubzugang",
 )
 # Ohne Bestandswert: Sitzungssperren mit Ablauf und der jederzeit neu lesbare GitHub-Versionsstand.

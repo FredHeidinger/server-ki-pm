@@ -157,6 +157,7 @@ urlpatterns = [
     ),
     # Verbindungen
     path("verbindungen/", views.verbindungen, name="verbindungen"),
+    path("verbindungen/pflegeregeln/", views.pflegeregeln_seite, name="pflegeregeln"),
     path(
         "verbindungen/w1/<int:delegation_id>/widerrufen/",
         views_delegation.widerrufen,
@@ -233,6 +234,8 @@ urlpatterns = [
     path("api/projekt/", api.projekt_lesen, name="api_projekt"),
     path("api/projekt/regelpruefung/", api.projekt_regelpruefung, name="api_regelpruefung"),
     path("api/projekte/", api.projekte, name="api_projekte"),
+    path("api/pflegeregeln/", api.pflegeregeln_lesen, name="api_pflegeregeln"),
+    path("api/pflegeregeln/aendern/", api.pflegeregeln_aendern, name="api_pflegeregeln_aendern"),
     path("api/projekt/akte/", api.projektakte, name="api_projektakte"),
     path("api/projekt/kontext/", api.projektkontext, name="api_projektkontext"),
     path("api/projekt/was-gilt/", api.was_gilt, name="api_was_gilt"),

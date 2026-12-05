@@ -51,6 +51,15 @@
 {% include "steuerung/zugangstabelle.html" %}
 </section>
 
+<section id="pflegeregeln" class="box" aria-labelledby="h-pflegeregeln">
+  <h2 id="h-pflegeregeln">Pflegeregeln</h2>
+  <p class="gedaempft">Das bekommt jeder Chat als Erstes, in jedem Projekt. Im Chat sagst du „Pflegeregel 3“, wenn du eine besprechen willst. Sonderregeln einzelner Werkzeuge stehen beim Werkzeug.</p>
+  <p class="versionszeile">Fassung {{ pflege.fassung }} · {{ pflege.laenge }} von {{ pflege.grenze }} Zeichen{% if pflege.verlauf %} · zuletzt geändert {{ pflege.verlauf.0.erstellt_am|date:"d.m.Y H:i" }}: {{ pflege.verlauf.0.grund }}{% else %} · ausgeliefert, noch nicht geändert{% endif %}</p>
+  <pre class="textansicht">{{ pflege.text }}</pre>
+  {% if pflege.owner %}<p><a class="knopf zweit klein" href="{% url 'pflegeregeln' %}">Ändern</a></p>
+  {% else %}<p><button type="button" class="knopf zweit klein" disabled>Ändern</button> <span class="gedaempft">Ändern darf nur der Owner.</span></p>{% endif %}
+</section>
+
 <section id="github" class="box{% if github.fehler %} warn{% endif %}" aria-labelledby="h-github">
   <h2 id="h-github">GitHub verbinden</h2>
   <p class="gedaempft">Damit zeigt jedes Projekt seine Version aus GitHub. KI-PM liest dort nur Releases und Bereitstellungen und ändert nichts. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt; KI-Zugänge kommen nicht an ihn heran.</p>

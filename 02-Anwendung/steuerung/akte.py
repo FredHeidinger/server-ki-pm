@@ -44,17 +44,21 @@ from .models import (
 )
 from .models import Kontextbezug as KontextbezugModell
 
-# Freds Regel für jede verbundene KI; steht wortgleich in den MCP-instructions (mcp.ANWEISUNGEN)
-# und als Pflichtabschnitt „Arbeitsregel“ in jedem Projektkontext. Der Server ist führend.
-ARBEIT_NUR_IN_KIPM = (
-    "Bei bestehenden Chat-Aufträgen führst du Arbeit, Aufgaben und Issues nur in KI-PM, nach "
-    "Freds Ja (fred_sagte); keine parallelen Auftragsdateien im Projektordner. "
+# Wer auf welchem Weg führt (W1/W2/W3); steht wortgleich beim Werkzeug kipm_w1_erlaubnisse.
+WEGE_ZUR_WERKBANK = (
     "Bei W1 (Chat → KI-PM → Werkbank) führt KI-PM die Fachakte; technische Pakete und ihre "
     "Ausführung führt die Werkbank. Eine gespeicherte W1-Erlaubnis gilt nur für ihren Chat, "
     "ihr Projekt, ihre Ziele, Aktionen, Fassung, Laufzeit und ihr Gesamtbudget. "
     "W2 (Chat → Werkbank direkt) und W3 (Quellenordner → Werkbank) brauchen keinen "
     "KI-PM-Auftrag. Beschreibungen und Belege dürfen Dateien sein; Zuständigkeiten werden "
     "dadurch weder übertragen noch Rechte erteilt."
+)
+# Freds Regel für jede verbundene KI als Pflichtabschnitt „Arbeitsregel“ in jedem Projektkontext.
+# Beim Verbinden kommt ihr erster Satz als Pflegeregel 2 (pflegeregeln.py), der Rest steht beim
+# Werkzeug; der Server ist führend.
+ARBEIT_NUR_IN_KIPM = (
+    "Bei bestehenden Chat-Aufträgen führst du Arbeit, Aufgaben und Issues nur in KI-PM, nach "
+    "Freds Ja (fred_sagte); keine parallelen Auftragsdateien im Projektordner. " + WEGE_ZUR_WERKBANK
 )
 
 # Woher der Inhalt einer Unterlage stammt; für KI-Chats ausdrücklich unterschieden.

@@ -99,7 +99,9 @@ def test_werkzeug_und_anweisung_nennen_den_weg():
     for feld in ("auftrag", "revision", "grund", "verweis", "anfrage_kennung"):
         assert feld in eintrag["inputSchema"]["required"]
     assert "Entwurf" in eintrag["description"] and "Stufe A" in eintrag["description"]
-    assert "kipm_planung_schliessen" in mcp.ANWEISUNGEN
+    # Der Weg steht beim Werkzeug selbst (Grund und Verweis), nicht mehr im Text für alle.
+    assert "ohne fred_sagte schließen" in eintrag["description"]
+    assert "grund" in eintrag["description"] and "verweis" in eintrag["description"]
 
 
 # --- Kriterium 2: Ablehnungen ändern nichts ---------------------------------------------------

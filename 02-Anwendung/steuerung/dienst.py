@@ -1566,9 +1566,13 @@ def auftrag_anlegen(
     meilenstein: Meilenstein | None = None,
     faellig=None,
     nur_mensch: bool = False,
+    kapitel: list | None = None,
 ) -> Auftrag:
     """Auftrag in einem Schritt anlegen, planen und auf Anweisung freigeben. Alles oder nichts:
-    scheitert die Freigabeprüfung, wird auch nichts angelegt."""
+    scheitert die Freigabeprüfung, wird auch nichts angelegt. ``kapitel`` sind die Kapitel des
+    Handbuchs, auf denen er beruht; die leere Liste heißt „bewusst ohne Kapitel“."""
+    from . import handbuch
+
     with transaction.atomic():
         auftrag = wunsch_erfassen(
             akteur,
@@ -1584,8 +1588,10 @@ def auftrag_anlegen(
             faellig=faellig,
             nur_mensch=nur_mensch,
         )
+        if kapitel:
+            handbuch.auftrag_kapitel_setzen(akteur, auftrag, kapitel)
         if freigeben:
-            auftrag_freigeben(akteur, auftrag)
+            auftrag_freigeben(akteur, auftrag, ohne_kapitel=kapitel == [])
     auftrag.refresh_from_db()
     return auftrag
 
@@ -2460,9 +2466,12 @@ def _verschieben_anwenden(akteur: Akteur, p: dict) -> dict:
 IM_CHAT_FREIGEGEBEN = "freigegeben auf Freds Anweisung im Chat"
 
 
-def auftrag_freigeben(akteur: Akteur, auftrag: Auftrag, *, w1_revision=None) -> None:
+def auftrag_freigeben(
+    akteur: Akteur, auftrag: Auftrag, *, w1_revision=None, ohne_kapitel: bool = False
+) -> None:
     """Freigabe bindet die aktuelle Revision; nur aus dem Entwurf. Der Owner gibt in der
-    Oberfläche frei, sein Assistent auf Freds Anweisung im Chat (mit Vermerk)."""
+    Oberfläche frei, sein Assistent auf Freds Anweisung im Chat (mit Vermerk). Ein Chat gibt in
+    einem Projekt mit Handbuch nur mit Kapitel frei, außer ausdrücklich ``ohne_kapitel``."""
     _projekt_sichtbar(akteur, auftrag.projekt)  # Fremdes gilt als nicht vorhanden
     with transaction.atomic():
         auftrag = Auftrag.objects.select_for_update().select_related("projekt").get(pk=auftrag.pk)
@@ -2498,7 +2507,9 @@ def auftrag_freigeben(akteur: Akteur, auftrag: Auftrag, *, w1_revision=None) -> 
         if offen:
             raise Konflikt("Freigabe nicht möglich: " + "; ".join(p.text for p in offen))
         if auftrag.chat_delegation_id is None:
-            from . import werkbank
+            from . import handbuch, werkbank
+
+            handbuch.kapitel_vor_freigabe_pruefen(akteur, auftrag, ohne_kapitel=ohne_kapitel)
 
             # KIPM-38: Hat der Arbeitsort eine Werkbank mit Automatik, geht der Auftrag dorthin,
             # gleich wer freigibt; sonst ändert sich nichts.

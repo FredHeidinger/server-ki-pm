@@ -345,6 +345,36 @@ def auftrag_kapitel_setzen(akteur: Akteur, auftrag: Auftrag, kapitel) -> None:
             )
 
 
+VERZEICHNIS_HOECHSTENS = 12
+
+
+def _fehlendes_kapitel(auftrag: Auftrag) -> str:
+    """Leer, wenn der Auftrag ein Kapitel hat oder das Projekt keine Kapitel führt; sonst das
+    Kapitelverzeichnis als kurzer Text (U-3 Betrieb, U-4 Daten …)."""
+    kapitel = [u for u in teile(auftrag.projekt) if u.handbuch == Unterlage.KAPITEL]
+    if not kapitel or any(u.handbuch == Unterlage.KAPITEL for u, _ in _zeilen(auftrag)):
+        return ""
+    namen = [f"{u.kennung} {akte._bereinigt(u.titel)}" for u in kapitel[:VERZEICHNIS_HOECHSTENS]]
+    if len(kapitel) > VERZEICHNIS_HOECHSTENS:
+        namen.append(f"und {len(kapitel) - VERZEICHNIS_HOECHSTENS} weitere")
+    return ", ".join(namen)
+
+
+def kapitel_vor_freigabe_pruefen(akteur: Akteur, auftrag: Auftrag, *, ohne_kapitel: bool) -> None:
+    """Ein Chat gibt in einem Projekt mit Handbuch nur frei, wenn der Auftrag seine Kapitel kennt
+    oder der Chat ausdrücklich „ohne Kapitel“ sagt. Fred von Hand und W1 (Fassung der Planung)
+    sind nicht betroffen. Die Ablehnung nennt den fehlenden Schritt und das Verzeichnis."""
+    if akteur.bindung is None or auftrag.chat_delegation_id is not None or ohne_kapitel:
+        return
+    verzeichnis = _fehlendes_kapitel(auftrag)
+    if verzeichnis:
+        raise Konflikt(
+            f"Freigabe nicht möglich: {auftrag.nummer} hat kein Kapitel des Handbuchs. Ordne die "
+            f"passenden mit kipm_planen im Feld kapitel zu (ein bis drei aus: {verzeichnis}). "
+            "Passt wirklich keines, sende kapitel als leere Liste zusammen mit freigeben=true."
+        )
+
+
 def _zeilen(auftrag: Auftrag) -> list[tuple[Unterlage, int]]:
     """(Teil des Handbuchs, zuletzt zugestellte oder geplante Fassung). Die Grundsätze gehören zu
     jedem Auftrag; einem Chat, der schon arbeitet, sind sie ohne Vermerk noch nicht zugestellt."""
@@ -449,6 +479,24 @@ def fuer_auftrag(auftrag: Auftrag, *, voll: bool = True) -> dict | None:
     if ergebnis["grundlage_geaendert"]:
         ergebnis["hinweis"] = HINWEIS
     return ergebnis
+
+
+def fuer_chat(auftrag: Auftrag) -> dict | None:
+    """Was ein Chat mit dem Auftrag liest (Übernahme, kipm_lesen): ``fuer_auftrag`` mit Text, dazu
+    ``kapitel_fehlt`` mit dem fehlenden Schritt, wenn das Projekt Kapitel führt und der Auftrag
+    keines hat. Schreibt nichts."""
+    stand = fuer_auftrag(auftrag)
+    verzeichnis = _fehlendes_kapitel(auftrag)
+    if not verzeichnis:
+        return stand
+    return {
+        **(stand or {"grundlage_geaendert": False, "kapitel": []}),
+        "kapitel_fehlt": (
+            "Diesem Auftrag ist kein Kapitel des Handbuchs zugeordnet. Lies die passenden über "
+            f"kipm_projektkontext (Verzeichnis: {verzeichnis}) und schlag Fred vor, welche "
+            "dazugehören; zugeordnet werden sie mit kipm_planen im Feld kapitel."
+        ),
+    }
 
 
 def zugestellt(auftrag: Auftrag, stand: dict | None = None, *, vollstaendig: bool = False) -> None:

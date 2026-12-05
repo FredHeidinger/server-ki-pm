@@ -2132,3 +2132,23 @@ class WerkbankChatDelegationsfassung(models.Model):
                 fields=["delegation", "revision"], name="w1_delegation_fassung_eindeutig"
             )
         ]
+
+
+class Pflegeregeln(models.Model):
+    """Eine Fassung der Pflegeregeln: der kurze Eintrag für alle Projekte, den jeder Chat von
+    KI-PM zuerst bekommt. Nur anhängend; es gilt die höchste Fassung. Ohne Zeile gilt der
+    ausgelieferte Wortlaut als Fassung 1 (``steuerung/pflegeregeln.py``)."""
+
+    fassung = models.PositiveIntegerField(unique=True)
+    text = models.TextField()
+    grund = models.CharField(max_length=300)
+    akteur_name = models.CharField(max_length=120)
+    erstellt_am = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-fassung"]
+        verbose_name = "Pflegeregeln"
+        verbose_name_plural = "Pflegeregeln"
+
+    def __str__(self) -> str:
+        return f"Pflegeregeln Fassung {self.fassung}"

@@ -80,6 +80,9 @@ def test_mcp_kennt_nur_die_schlanken_werkzeuge():
     namen = {w[0] for w in mcp.WERKZEUGE}
     assert namen == {
         "kipm_projekte",
+        # Der Eintrag für alle Projekte, den jeder Chat zuerst bekommt (tests/test_pflegeregeln.py).
+        "kipm_pflegeregeln",
+        "kipm_pflegeregeln_aendern",
         "kipm_projekt",
         "kipm_projekt_anlegen",
         "kipm_projekt_archivieren",
@@ -139,7 +142,8 @@ def test_mcp_kennt_nur_die_schlanken_werkzeuge():
         "kipm_meilenstein_aendern",
     }
     for wort in ("kipm_stand_melden", "Funktionen", "Nachweise", "Installationen meldest"):
-        assert wort not in mcp.ANWEISUNGEN
+        assert wort not in mcp.anweisungen()
+        assert all(wort not in w["description"] for w in mcp.werkzeugliste()), wort
 
 
 def test_jedes_werkzeug_der_liste_laesst_sich_aufrufen(client, projekt, bindung):

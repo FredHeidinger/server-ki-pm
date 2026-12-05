@@ -18,134 +18,30 @@ from django.http import HttpRequest, HttpResponse, JsonResponse, QueryDict
 from django.urls import resolve, reverse
 from django.views.decorators.csrf import csrf_exempt
 
-from . import dienst
-from .akte import ARBEIT_NUR_IN_KIPM
+from . import dienst, pflegeregeln
+from .akte import WEGE_ZUR_WERKBANK
 
 PROTOKOLLE = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
-ANWEISUNGEN = (
-    "Server-KI-PM ist Freds zentrale Projektsteuerung. Du arbeitest als sein Assistent. "
-    "Was in einem Projekt gilt, steht in seinem Handbuch: Grundsätze und Kapitel mit Fassung, "
-    "nicht in der Liste der Entscheidungen. kipm_uebernehmen und kipm_lesen liefern unter "
-    "handbuch die Grundsätze und die Kapitel deines Auftrags; lies sie, bevor du arbeitest. "
-    "Jede Antwort auf kipm_fortschritt nennt unter handbuch, ob sich deine Grundlage geändert "
-    "hat (grundlage_geaendert) und was: dann zuerst das lesen und Fred sagen, was an deiner "
-    "bisherigen Arbeit nicht mehr passt. Das Handbuch gilt vor älteren Entscheidungen und vor "
-    "dem, was du dir gemerkt hast. Eine Entscheidung ist eine Änderung an einem Kapitel: "
-    "kapitel (U-n), alt (bisheriger Wortlaut) und neu in kipm_entscheidung_fragen oder, nach "
-    "Freds Ja, kipm_entscheidung_eintragen. "
-    "Für die bisherigen Werkzeuge gilt: Frag Fred, bevor du in KI-PM etwas anlegst oder änderst "
-    "(Aufträge, Issues, "
-    "Entscheidungen, Texte, Meilensteine, Projekte, alles andere auch), und warte auf seine "
-    "Antwort. Seine Worte aus dem Chat gehören wörtlich in fred_sagte; ohne dieses Feld lehnt "
-    "KI-PM den Aufruf ab und ändert nichts, mit ihm stehen sie im Verlauf. Erfinde sie nie. "
-    "Für kipm_w1_auftrag_anlegen und kipm_w1_auftrag_aktion gilt stattdessen "
-    "ausschließlich eine vom Owner gespeicherte "
-    "W1-Erlaubnis aus kipm_w1_erlaubnisse. Sie ersetzt nur innerhalb ihres konkreten Umfangs "
-    "die Einzelanweisung; fehlende Rechte verlangen eine echte Rückfrage. Beide W1-Werkzeuge "
-    "erteilen oder erweitern keine Erlaubnis. Für Änderungen ist eine eigene anfrage_kennung "
-    "Pflicht; bei unklarem Ausgang denselben Inhalt mit derselben Kennung erneut abrufen. "
-    + ARBEIT_NUR_IN_KIPM
-    + " Ausgenommen sind nur das Lesen und die Arbeit an einem freigegebenen Auftrag "
-    "(kipm_uebernehmen, kipm_fortschritt, kipm_rueckfrage, kipm_hindernis, kipm_fehler, "
-    "kipm_ergebnis, kipm_warten_auf_lieferung, kipm_lieferung_melden) sowie eine "
-    "offene Frage an Fred (kipm_entscheidung_fragen): Sie legt nichts "
-    "fest, erst seine Antwort macht daraus eine Entscheidung. Ebenso bereitet die Planung mit "
-    "kipm_aktion_vorschlagen eine Wiederaufnahme oder einen Neuschnitt vor; wirksam wird er erst "
-    "mit Freds Bestätigung in der Oberfläche. Hat Fred dem Zugang eine Vollmacht gespeichert "
-    "(kipm_aktionen), führt dieser den genannten technischen Standardfall mit "
-    "kipm_aktion_ausfuehren aus; Chattext ersetzt keine Vollmacht. Hat Fred dem Zugang eine "
-    "Stufenregel gespeichert (kipm_aktionen unter stufenregeln), gibt die Planung mit Stufe A "
-    "fertig geplante Aufträge mit kipm_planung_freigeben frei und trägt Lieferkanten mit "
-    "kipm_planung_lieferkante nach, mit Stufe B bucht sie technische Entscheidungen mit "
-    "geprüfter Fundstelle über kipm_planung_entscheiden; hat Fred über einen blockierten "
-    "Auftrag entschieden (E-n nennt ihn), setzt sie ihn mit kipm_planung_fortsetzen fort; einen "
-    "überholten oder aufgegangenen Entwurf, an dem nichts hängt, schließt sie mit Stufe A über "
-    "kipm_planung_schliessen mit Grund und Verweis (aufnehmender Auftrag oder E-n), "
-    "jeweils ohne fred_sagte; setze "
-    "dort nie ein gespeichertes Zitat als fred_sagte ein. "
-    "Trägt die Stufenregel zusätzlich „Anlegen und planen“ (anlegen=true), legt die Planung "
-    "Aufträge mit kipm_auftrag_anlegen an und plant sie mit kipm_planen ohne fred_sagte; "
-    "freigeben=true dabei nur mit Stufe A. "
-    "Faustregel: Was in diesem Chat heute fertig wird, machst du einfach (der Commit ist der "
-    "Nachweis); nur Offenes, Größeres oder für einen anderen Chat schlägst du Fred für KI-PM vor. "
-    "Ablauf eines Auftrags: Entwurf → Freigegeben → In Arbeit → Erledigt oder Blockiert "
-    "(Abbrechen jederzeit); eine Nutzerabnahme gibt es nicht. Anlegen: kipm_auftrag_anlegen "
-    "mit der ganzen Planung in einem Aufruf (Ziel, Nicht-Ziele, Arbeitsort, Schreibumfang, "
-    "Abnahmekriterien); vorher kipm_auftraege prüfen, nichts doppelt. Freds Anweisung "
-    "im Chat ist die Freigabe: dann freigeben=true (auch bei kipm_planen), sonst bleibt es "
-    "Entwurf; ohne seine Anweisung gibst du nie frei. Scheitert die Freigabeprüfung (fehlende "
-    "Planung, unbestätigter Arbeitsort, überschneidender Schreibumfang), wird nichts angelegt; "
-    "fehlt ein Arbeitsort, schlägst du ihn mit kipm_arbeitsort_vorschlagen vor und Fred "
-    "bestätigt ihn. Rückfragen beantwortet Fred im Chat, kipm_antworten hält sie fest. Das "
-    "Projekt nennst du mit „projekt“ (Kennung aus kipm_projekte) oder „ordner“ (dein "
-    "Arbeitsverzeichnis). Arbeitest du an einem Auftrag: erst kipm_uebernehmen, dann nach jeder "
-    "Arbeitsrunde kipm_fortschritt mit dem Stand (was fertig ist, was offen ist, nächster "
-    "Schritt), damit ein anderer Chat damit weiterarbeiten kann, und zum Schluss kipm_ergebnis "
-    "mit dateien (pfad@commit) und den "
-    "Prüfungen des Projekts; Ziel, Schreibumfang und Abnahmekriterien aus kipm_lesen sind "
-    "bindend. Alle Prüfungen bestanden → erledigt; eine fehlgeschlagen (in fehlgeschlagen) → "
-    "blockiert mit Grund; hat das Projekt keine automatischen Tests, pruefungen leer lassen → "
-    "erledigt mit Vermerk „ohne automatische Tests“. Passt später etwas nicht, schlägst du Fred "
-    "ein neues Issue vor. Sagt Fred, du sollst bei einem Auftrag weitermachen, dessen Chat beendet "
-    "ist: nicht neu übernehmen, sondern kipm_lesen und sofort kipm_fortschritt, dass du "
-    "weitermachst. Am Ende einer Sitzung nennst du Fred das Offene und trägst nur ein, was "
-    "er bestätigt. Ohne Auftrag gibt kipm_projektkontext den Überblick: Grundsätze, "
-    "Inhaltsverzeichnis der Kapitel und was noch nicht im Handbuch steht. "
-    "Entscheidungen trägst du nach Freds Ja mit kipm_entscheidung_eintragen ein (Entscheidung und "
-    "Warum; hat das Projekt ein Handbuch, immer mit kapitel, alt und neu), die "
-    "Projektbeschreibung mit kipm_profil_aendern, Texte mit kipm_text_anlegen und "
-    "kipm_text_aendern; das gilt sofort und steht im Verlauf. Kapitel legst du mit "
-    "kipm_text_anlegen und handbuch=kapitel an (handbuch=grundsatz für die Grundsätze, je "
-    "Projekt einmal); sie enthalten nur, was jetzt gilt, sind begrenzt und werden geteilt statt "
-    "verlängert. Arbeitest du bestehende Entscheidungen in ein Kapitel ein, nennst du sie in "
-    "kipm_text_aendern unter eingearbeitet (E-n): Sie verlassen damit den Lesepfad. Einem Auftrag "
-    "gibst du mit kapitel (U-n) in kipm_auftrag_anlegen oder kipm_planen die ein bis drei "
-    "Kapitel mit, auf denen er beruht. Ändert dein Auftrag, was gilt, schlägst du Fred vor dem "
-    "kipm_ergebnis die Kapiteländerung vor. "
-    "Meilensteine haben nur Name und Datum (kipm_meilenstein_anlegen, kipm_meilenstein_aendern); "
-    "Aufträge ordnest du mit meilenstein (z. B. M-3) in kipm_auftrag_anlegen oder kipm_planen zu, "
-    "den Fortschritt zählt KI-PM selbst. Termine setzt du mit faellig (JJJJ-MM-TT) in "
-    "kipm_auftrag_anlegen oder kipm_planen; ab dem Tag steht der Eintrag oben in „Wartet auf "
-    "dich“. Verschieben in ein anderes Projekt oder Modul: kipm_verschiebeziele, dann "
-    "kipm_verschieben_pruefen und die Folgen Fred nennen, nach seinem Ja kipm_verschieben mit dem "
-    "pruefcode der Vorschau; nie als Kopie neu anlegen. "
-    "Technische Lieferabhängigkeiten werden ausschließlich mit kipm_warten_auf_lieferung und "
-    "nur_lieferungen=true gemeldet, nicht als Freitexthindernis. Der Anbieter "
-    "meldet geprüfte Lieferungen "
-    "vor seinem endgültigen Gesamtabschluss mit kipm_lieferung_melden; Schlüssel/Revision aus "
-    "lieferbedarf verwenden. Bei automatischer Wiederaufnahme die Lieferbelege aus kipm_lesen "
-    "selbst prüfen; fehlende/abgelehnte Lieferung mit ihrem nach_lieferung erneut einordnen, "
-    "niemals Produktabnahme daraus ableiten. Entscheidungen und verweigerte Rechte bleiben beim "
-    "bisherigen Rückfrage-/Hindernisweg. Trennt kipm_planen oder kipm_antworten eine "
-    "Lieferkette, lehnt KI-PM ab und nennt sie; erst nach Freds Ja mit "
-    "lieferketten_bestaetigt=true wiederholen. Verwaiste Bedarfe bindet der Manager mit "
-    "kipm_lieferbedarf_festlegen neu. "
-    "Vor dem Anlegen oder Neuschneiden eines Auftrags liest du kipm_was_gilt mit Arbeitsort, "
-    "geplantem Schreibumfang (pfade) und anlass=zuschnitt: Es liefert nur das gültige, "
-    "eingeordnete Wissen und die Schreibregeln der Werkbank; dafür brauchst du nicht alle "
-    "Entscheidungen. Kanten des Wissensgraphs setzt du nach Freds Ja mit "
-    "kipm_wissenskante_setzen (gilt_fuer, ersetzt, praezisiert). "
-    "Lies im Projektkontext den Projekttext Auftragsregeln mit Kennung und Stand. Bei Planung "
-    "und Freigabe gib für jedes Kriterium erfuellbar_durch an: eigen, auftrag:<Nummer> oder fred. "
-    "Für einen Lieferauftrag brauchst du einen Vorgänger oder konkret geplanten Lieferbedarf. "
-    "Für fred verknüpfst du eine offene Entscheidung. Ordne Kriterien ihren Modulen zu. "
-    "Bei mehreren Modulen verwende art=integration und warte auf alle Vorgänger. Meldet KI-PM "
-    "einen Abhängigkeitskreis, kläre den gesamten genannten Kreisweg vor erneuter Freigabe. "
-    "Bei automatischer Arbeit verwende unbeaufsichtigt=true beim Listen und Übernehmen. "
-    "Wartet ein Auftrag auf Fred, bleibt er liegen. Eine Ordnersperre gilt 60 Minuten und "
-    "verlängert sich mit Meldungen. Bei fremder Sperre warte auf den angezeigten Ablauf oder "
-    "die Freigabe. Nur Freds PC-Chat kann die Sperre mit ausdrücklicher Zustimmung ablösen. "
-    "Melde in kriterien_erfuellt die vollständige Liste erfüllter Kriteriennummern. "
-    "Nach drei Sitzungsenden ohne Zuwachs entscheidet Fred über Zuschnitt oder Abbruch. "
-    "Melde eigene Fehlprüfungen in fehlgeschlagen und belegte Fremdbefunde mit Modul und Beleg "
-    "in fremde_befunde. KI-PM führt je Eigentümermodul ein offenes Sammelissue. Mit "
-    "kipm_regelpruefung prüfst du den Bestand ohne Änderungen. "
-    "kipm_uebernahme_pruefen zeigt für einen anderen Zugang (Nummer aus kipm_projekt unter "
-    "zugaenge) den aktuellen Stand und konkrete Sperren, ohne Übernahme oder Ordnersperre. "
-    "Versionen und Installationen kommen aus GitHub (Releases "
-    "und Bereitstellungen); KI-PM liest dort nur, du meldest sie hier nicht."
+# Was jeder Chat beim Verbinden bekommt: Kopf, Freds Pflegeregeln, Fuß; zusammen höchstens 1800
+# Zeichen, weil KI-Programme längere Server-Anweisungen abschneiden (pflegeregeln.py). Hier kommt
+# nichts dazu: Eine Sonderregel gehört in die Beschreibung ihres Werkzeugs, und was nicht
+# schiefgehen darf, prüft der Dienst und nennt in der Ablehnung den fehlenden Schritt.
+ANWEISUNGEN_KOPF = (
+    "Server-KI-PM ist Freds zentrale Projektsteuerung; du arbeitest als sein Assistent. "
+    "Für jeden Chat gelten Freds Pflegeregeln (Fassung {fassung}):\n"
 )
+ANWEISUNGEN_FUSS = (
+    "\nSonderregeln stehen beim jeweiligen Werkzeug. Das Projekt nennst du mit projekt "
+    "(Kennung aus kipm_projekte) oder ordner (dein Arbeitsverzeichnis)."
+)
+
+
+def anweisungen() -> str:
+    """Der Text für ``instructions`` beim Verbindungsaufbau, mit der geltenden Fassung."""
+    fassung, regeln = pflegeregeln.aktuell()
+    return ANWEISUNGEN_KOPF.format(fassung=fassung) + regeln + ANWEISUNGEN_FUSS
+
 
 _PROJEKT = {"type": "string", "description": "Projektkennung aus kipm_projekte"}
 _ORDNER = {
@@ -172,7 +68,8 @@ _FRED_SAGTE = {
 _KENNUNG = {
     "type": "string",
     "description": "Optional, bei Änderungen: eigene eindeutige Kennung; dieselbe Kennung bei "
-    "einer Wiederholung (z. B. nach Zeitüberschreitung) wirkt nur einmal",
+    "einer Wiederholung (z. B. nach Zeitüberschreitung) wirkt nur einmal. Bei unklarem Ausgang "
+    "denselben Aufruf mit derselben Kennung wiederholen",
 }
 _REVISION = {"type": "integer", "description": "Aktuelle Revision aus kipm_lesen"}
 _TEXT = {"type": "string"}
@@ -185,7 +82,8 @@ _HANDBUCH = {
     "type": "string",
     "enum": ["kapitel", "grundsatz", "kein"],
     "description": "Teil des Handbuchs: kapitel (was in einem Bereich jetzt gilt, begrenzt) "
-    "oder grundsatz (je Projekt einmal, geht in jeden Chat); kein nimmt ihn heraus",
+    "oder grundsatz (je Projekt einmal, geht in jeden Chat); kein nimmt ihn heraus. Ein Teil "
+    "enthält nur, was jetzt gilt; wird er zu lang, teilen statt verlängern",
 }
 _KAPITEL = {
     "type": "string",
@@ -200,15 +98,20 @@ _NEU = {"type": "string", "description": "Neuer Wortlaut im Kapitel; leer streic
 _AUFTRAGSKAPITEL = {
     "type": "array",
     "items": {"type": "string"},
-    "description": "Kapitel des Handbuchs, auf denen der Auftrag beruht (U-n, ein bis drei); "
-    "ersetzt die bisherige Zuordnung, ohne neue Revision",
+    "description": "Kapitel des Handbuchs, auf denen der Auftrag beruht (U-n aus dem "
+    "Inhaltsverzeichnis in kipm_projektkontext, ein bis drei); ersetzt die bisherige Zuordnung, "
+    "ohne neue Revision. Hat das Projekt ein Handbuch, gibt ein Chat nur mit Kapiteln frei; "
+    "passt keines, ausdrücklich die leere Liste senden",
 }
 _KRITERIEN = {
     "description": (
         "Abnahmekriterien als strukturierte Liste. eigen prüft der Auftrag selbst. "
         "auftrag:<Nummer> verlangt einen eingetragenen Vorgänger oder Lieferbedarf. "
         "fred verlangt bei Freigabe eine verknüpfte offene Entscheidung E-…. "
-        "Für Kriterien über mehrere Module die Art integration verwenden."
+        "Für Kriterien über mehrere Module die Art integration verwenden und auf alle "
+        "Vorgänger warten; Kriterien ihren Modulen zuordnen. Die Auftragsregeln des Projekts "
+        "stehen im Projektkontext (Projekttext Auftragsregeln, Kennung und Stand in kipm_lesen). "
+        "Meldet KI-PM einen Abhängigkeitskreis, den ganzen genannten Kreisweg klären."
     ),
     "anyOf": [
         _LISTE,
@@ -286,6 +189,28 @@ WERKZEUGE = [
         [],
     ),
     (
+        "kipm_pflegeregeln",
+        "Freds Pflegeregeln für alle Projekte lesen: fassung, text und grenze (Höchstlänge). "
+        "Sie stehen schon in den Anweisungen dieser Verbindung; hier nachlesen nach einer "
+        "Kürzung des Chats oder vor einer Änderung",
+        {},
+        [],
+    ),
+    (
+        "kipm_pflegeregeln_aendern",
+        "Neue Fassung der Pflegeregeln, die jeder Chat in jedem Projekt zuerst bekommt; nur "
+        "Freds Assistent (PC-Zugang) nach Freds Ja. erwartete_fassung aus kipm_pflegeregeln; "
+        "text ist der ganze neue Wortlaut, höchstens grenze Zeichen, weil KI-Programme längere "
+        "Anweisungen abschneiden. Hierher gehört nur, was für jeden Chat gilt; eine Sonderregel "
+        "gehört zum Werkzeug. Gilt für jede neue Verbindung",
+        {
+            "text": _TEXT,
+            "erwartete_fassung": {"type": "integer", "minimum": 1},
+            "grund": {"type": "string", "description": "Warum sich die Regeln ändern"},
+        },
+        ["text", "erwartete_fassung", "grund"],
+    ),
+    (
         "kipm_verschiebeziele",
         "Ziele zum Verschieben: alle Projekte, auch archivierte (archiviert=true), mit "
         "Modulpfaden, Arbeitsorten und Meilensteinen; nur für Freds Assistent",
@@ -295,7 +220,8 @@ WERKZEUGE = [
     (
         "kipm_verschieben_pruefen",
         "Vorschau: was das Verschieben mit jedem Eintrag täte (neue Zuordnungen, Folgen für "
-        "Freigabe, Bearbeiter und Zustand, Konflikte) und der pruefcode; ändert nichts",
+        "Freigabe, Bearbeiter und Zustand, Konflikte) und der pruefcode; ändert nichts. Ziele "
+        "aus kipm_verschiebeziele; die Folgen Fred nennen, erst nach seinem Ja kipm_verschieben",
         _VERSCHIEBUNG,
         ["eintraege"],
     ),
@@ -428,7 +354,8 @@ WERKZEUGE = [
         "wartet_auf_fred. Ein durch einen anderen Auftrag belegter Ordner lässt den Auftrag "
         "freigegeben, aber uebernehmbar=false; ordnersperre zeigt Auftrag und Ablauf der Belegung. "
         "Wähle für einen Start nur uebernehmbar=true und prüfe die Zielbindung bei Bedarf "
-        "mit kipm_uebernahme_pruefen.",
+        "mit kipm_uebernahme_pruefen. Ablauf eines Auftrags: Entwurf → Freigegeben → In Arbeit "
+        "→ Erledigt oder Blockiert, Abbrechen jederzeit; eine Nutzerabnahme gibt es nicht.",
         {
             "alle": {"type": "boolean"},
             "nur_meine": {"type": "boolean"},
@@ -443,7 +370,10 @@ WERKZEUGE = [
         "anlegen und planen (ziel, nicht_ziele, arbeitsort, schreibumfang, abnahmekriterien); "
         "freigeben=true nur auf Freds Anweisung im Chat, scheitert die Freigabeprüfung, wird "
         "nichts angelegt. Gleicher Titel wie ein offener Auftrag wird abgewiesen, außer "
-        "erzwingen=true",
+        "erzwingen=true. Vorher kipm_auftraege prüfen (nichts doppelt) und kipm_was_gilt mit "
+        "anlass=zuschnitt lesen. Fehlt ein Arbeitsort: kipm_arbeitsort_vorschlagen, Fred "
+        "bestätigt ihn. Ohne fred_sagte nur mit Freds gespeichertem Recht „Anlegen und planen“ "
+        "(kipm_aktionen); freigeben=true dann nur mit Stufe A",
         {
             "titel": _TEXT,
             "text": {"type": "string", "description": "Beschreibung in Alltagssprache"},
@@ -494,9 +424,11 @@ WERKZEUGE = [
     ),
     (
         "kipm_lesen",
-        "Auftrag vollständig lesen: Ziel, Schreibumfang, Abnahmekriterien, Revision, Meldungen, "
-        "fuer_freigabe_fehlt. handbuch enthält die Grundsätze und die Kapitel des Auftrags im "
-        "Wortlaut und nennt, was sich seit Planung oder letzter Meldung geändert hat. "
+        "Auftrag vollständig lesen: Ziel, Schreibumfang und Abnahmekriterien (alle drei für den "
+        "Bearbeiter bindend), Revision, Meldungen, fuer_freigabe_fehlt. handbuch enthält die "
+        "Grundsätze und die Kapitel des Auftrags im Wortlaut und nennt, was sich seit Planung oder "
+        "letzter Meldung geändert hat; kapitel_fehlt darin heißt: Dem Auftrag ist noch keines "
+        "zugeordnet. "
         "kriterien enthält Erfüllbarkeit und zugeordnete Entscheidung. "
         "auftragsregeln nennt Kennung und Stand des Projekttexts. ordnersperre zeigt Halter "
         "und Ablauf; blockadegrund nennt festgefahrene Aufträge.",
@@ -517,7 +449,9 @@ WERKZEUGE = [
         "auch bei laufenden und erledigten Aufträgen. "
         "faellig setzt den Termin (leer entfernt), lässt allein ebenfalls Revision und Freigabe "
         "unberührt, nur bei offenen Einträgen. "
-        "freigeben=true gibt danach frei, nur auf Freds Anweisung im Chat.",
+        "freigeben=true gibt danach frei, nur auf Freds Anweisung im Chat. Ohne fred_sagte nur "
+        "mit Freds gespeichertem Recht „Anlegen und planen“ (kipm_aktionen); freigeben=true dann "
+        "nur mit Stufe A.",
         {
             "auftrag": _AUFTRAG,
             "titel": _TEXT,
@@ -544,8 +478,9 @@ WERKZEUGE = [
     (
         "kipm_antworten",
         "Rückfrage, Hindernis oder Fehler eines Bearbeiters in Freds Namen beantworten; hebt die "
-        "Blockade auf. Wartet der Auftrag auf eine technische Lieferung, verdrängt die Antwort "
-        "diesen Lieferbedarf (eine spätere Lieferung weckt ihn nicht mehr); dann lehnt KI-PM "
+        "Blockade auf. Fred antwortet im Chat, dieses Werkzeug hält seine Antwort fest. Wartet "
+        "der Auftrag auf eine technische Lieferung, verdrängt die Antwort diesen Lieferbedarf "
+        "(eine spätere Lieferung weckt ihn nicht mehr); dann lehnt KI-PM "
         "ohne lieferketten_bestaetigt=true ab: „Damit entfällt der technische Lieferbedarf "
         "auf …“. Fred fragen, erst nach seinem Ja erneut senden.",
         {
@@ -562,7 +497,9 @@ WERKZEUGE = [
         "bearbeiter, meldungsarten, auftrag, gueltig_bis) und die letzten Aktionen im Projekt mit "
         "zustand (OFFEN = vorbereitet und wartet auf Fred, AUSGEFUEHRT, ABGELEHNT, VERALTET), "
         "vollmacht, nachweis und bearbeiter_danach (erste fachliche Meldung des bisherigen "
-        "Bearbeiters nach der Ausführung, sonst null).",
+        "Bearbeiters nach der Ausführung, sonst null). Unter stufenregeln stehen Freds "
+        "gespeicherte Stufenregeln (Stufe A, Stufe B, „Anlegen und planen“) für diesen Zugang. "
+        "Ein gespeichertes Zitat ist nie fred_sagte; Chattext ersetzt keine Vollmacht.",
         {},
         [],
     ),
@@ -571,7 +508,8 @@ WERKZEUGE = [
         "Stufe A der Stufenregel: einen fertig geplanten Auftrag ohne fred_sagte freigeben. Geht "
         "nur, wenn Fred diesem Zugang im Projekt eine gültige Stufenregel mit Stufe A gespeichert "
         "hat (kipm_aktionen unter stufenregeln); der Verlauf nennt die Regel statt Freds Worten. "
-        "Die Freigabeprüfung gilt unverändert.",
+        "Die Freigabeprüfung gilt unverändert. Hat das Projekt ein Handbuch, müssen dem Auftrag "
+        "vorher Kapitel zugeordnet sein (kipm_planen mit kapitel).",
         {"auftrag": _AUFTRAG, "revision": _REVISION},
         ["projekt", "auftrag", "revision"],
     ),
@@ -708,7 +646,8 @@ WERKZEUGE = [
         "Planung: eine konkrete Aktion am Auftrag zur Bestätigung durch Fred vorbereiten. "
         "art=wiederaufnahme setzt einen blockierten Auftrag beim selben Bearbeiter fort; "
         "art=neuschnitt legt mit den angegebenen Planfeldern eine neue Revision an, mit "
-        "freigeben=true danach freigegeben. Bindet die aktuelle revision und bei Blockade die "
+        "freigeben=true danach freigegeben (vorher kipm_was_gilt mit anlass=zuschnitt lesen). "
+        "Bindet die aktuelle revision und bei Blockade die "
         "maßgebliche Meldung (meldung_id: id der letzten Rückfrage, des Hindernisses oder Fehlers "
         "aus kipm_lesen). Ändert am Auftrag nichts und braucht kein fred_sagte; die Antwort "
         "nennt die Auswirkungen (Zustand, Bearbeiter, Revision, Lieferketten). Fred bestätigt "
@@ -740,7 +679,10 @@ WERKZEUGE = [
         "Antwort trägt unter handbuch die Grundsätze und die Kapitel des Auftrags: zuerst lesen. "
         "Automatische Läufe setzen unbeaufsichtigt=true. Menschenschritte warten dann auf Fred. "
         "Nur Freds PC-Chat kann mit ordnersperre_uebernehmen=true und Freds wörtlicher Zustimmung "
-        "in fred_sagte einen anderen Halter ablösen. Im Verlauf wird die Zustimmung dokumentiert.",
+        "in fred_sagte einen anderen Halter ablösen. Im Verlauf wird die Zustimmung dokumentiert. "
+        "Bei fremder Ordnersperre auf den angezeigten Ablauf oder die Freigabe warten. Lässt "
+        "Fred dich an einem Auftrag weitermachen, dessen Chat beendet ist: nicht neu "
+        "übernehmen, sondern kipm_lesen und sofort kipm_fortschritt.",
         {
             "auftrag": _AUFTRAG,
             "revision": _REVISION,
@@ -752,9 +694,12 @@ WERKZEUGE = [
     ),
     (
         "kipm_fortschritt",
-        "Fortschritt melden oder dieselbe Bearbeitung fortsetzen. Verlängert die Ordnersperre. "
+        "Fortschritt melden oder dieselbe Bearbeitung fortsetzen: nach jeder Arbeitsrunde, was "
+        "fertig ist, was offen ist und der nächste Schritt, damit ein anderer Chat weiterarbeiten "
+        "kann. Verlängert die Ordnersperre. "
         "Die Antwort nennt unter handbuch, ob sich ein Kapitel des Auftrags geändert hat "
-        "(grundlage_geaendert), mit alt → neu und dem aktuellen Kapiteltext. "
+        "(grundlage_geaendert), mit alt → neu und dem aktuellen Kapiteltext: dann zuerst das "
+        "lesen und Fred sagen, was an deiner bisherigen Arbeit nicht mehr passt. "
         "kriterien_erfuellt enthält die vollständige Liste jetzt erfüllter Kriteriennummern aus "
         "kipm_lesen. Nach drei Sitzungsenden ohne Zuwachs wartet der Auftrag auf Fred.",
         {
@@ -772,7 +717,10 @@ WERKZEUGE = [
         "Nur eigener Bearbeiter: ausschließlich technische Lieferbedarfe registrieren "
         "und warten. Keine Entscheidung oder Werkzeugverweigerung hier einordnen. "
         "Passende belegte Lieferungen erlauben automatisch die eigene Anschlussprüfung, "
-        "keine Abnahme.",
+        "keine Abnahme. Nach einer automatischen Wiederaufnahme die Lieferbelege aus kipm_lesen "
+        "selbst prüfen; eine fehlende oder abgelehnte Lieferung mit ihrem nach_lieferung erneut "
+        "einordnen. Entscheidungen und verweigerte Rechte bleiben bei kipm_rueckfrage und "
+        "kipm_hindernis.",
         {**_MELDUNG, "bedarf": _LIEFERBEDARF, "nur_lieferungen": {"const": True}},
         ["auftrag", "revision", "text", "bedarf", "nur_lieferungen"],
     ),
@@ -837,7 +785,8 @@ WERKZEUGE = [
         "Nur tatsächlicher Bearbeiter: geprüfte technische Lieferung mit Schlüssel, "
         "vollständigen Git-Commits und Prüfbelegen melden. Hebt nur ausdrücklich "
         "passende Lieferblockaden zur Anschlussprüfung auf; kein Auftrag wird dadurch "
-        "erledigt.",
+        "erledigt. Vor dem eigenen Gesamtabschluss melden; Schlüssel und Revision aus "
+        "lieferbedarf (kipm_lesen) verwenden.",
         {
             "auftrag": _AUFTRAG,
             "revision": _REVISION,
@@ -857,7 +806,9 @@ WERKZEUGE = [
     ),
     (
         "kipm_hindernis",
-        "Hindernis melden; der Auftrag ist blockiert",
+        "Hindernis melden; der Auftrag ist blockiert. Fehlt eine technische Lieferung eines "
+        "anderen Auftrags, stattdessen kipm_warten_auf_lieferung mit nur_lieferungen=true, "
+        "nicht als Freitext",
         _MELDUNG,
         ["auftrag", "revision", "text"],
     ),
@@ -873,7 +824,10 @@ WERKZEUGE = [
         "pruefungen: bestandene Prüfungen „befehl: ergebnis“; fehlgeschlagen: gescheiterte "
         "eigene Prüfungen; sie blockieren mit Grund. Fremde Prüfbefunde mit belegtem "
         "Eigentümermodul gehören in fremde_befunde; KI-PM sammelt sie in einem offenen Issue "
-        "je Modul. Ohne Prüfungen ergibt sich der Vermerk „ohne automatische Tests“.",
+        "je Modul. Alle Prüfungen bestanden: erledigt. Hat das Projekt keine automatischen "
+        "Tests, pruefungen leer lassen: erledigt mit Vermerk „ohne automatische Tests“. Ändert "
+        "der Auftrag, was gilt, vorher Fred die Kapiteländerung vorschlagen. Passt später etwas "
+        "nicht, Fred ein neues Issue vorschlagen.",
         {
             "auftrag": _AUFTRAG,
             "revision": _REVISION,
@@ -915,7 +869,8 @@ WERKZEUGE = [
         "Wissensgraph: gültiges, eingeordnetes Wissen (Entscheidungen E-n, Texte U-n) für einen "
         "Arbeitsort oder ein Modul, optional nur für bestimmte Pfade und einen Anlass; ersetzte "
         "Einträge fehlen. Enthält die Schreibregeln der Werkbank des Arbeitsorts und zählt "
-        "Einträge ohne Einordnung. Vor dem Anlegen eines Auftrags mit anlass=zuschnitt lesen",
+        "Einträge ohne Einordnung. Vor dem Anlegen oder Neuschneiden eines Auftrags mit "
+        "anlass=zuschnitt lesen",
         {
             "arbeitsort": {"type": "string", "description": "Arbeitsort-Kennung"},
             "modul": {"type": "string", "description": "Modulkennung"},
@@ -976,7 +931,8 @@ WERKZEUGE = [
     (
         "kipm_text_anlegen",
         "Text des Projekts anlegen (Notiz, Beschreibung, Konzept); gilt sofort. Mit handbuch "
-        "ein Kapitel oder die Grundsätze des Handbuchs",
+        "ein Kapitel oder die Grundsätze des Handbuchs: nur was jetzt gilt, begrenzt; zu lang "
+        "heißt teilen, nicht verlängern",
         {"titel": _TEXT, "text": _TEXT, "zweck": _TEXT, "handbuch": _HANDBUCH},
         ["titel", "text"],
     ),
@@ -990,7 +946,8 @@ WERKZEUGE = [
     (
         "kipm_entscheidung_eintragen",
         "Entscheidung des Projekts eintragen, wenn Fred sie im Chat festgelegt hat; gilt "
-        "sofort, steht im Verlauf und im Kontext jedes neuen Chats",
+        "sofort, steht im Verlauf und im Kontext jedes neuen Chats. Hat das Projekt ein "
+        "Handbuch, immer mit kapitel, alt und neu: Die Entscheidung ändert das Kapitel",
         {
             "entscheidung": {"type": "string", "description": "Was gilt, in einem Satz"},
             "warum": {"type": "string", "description": "Begründung"},
@@ -1133,14 +1090,18 @@ WERKZEUGE.extend(
     [
         (
             "kipm_w1_erlaubnisse",
-            "Die gespeicherten W1-Erlaubnisse dieses Chats im gewählten Projekt lesen",
+            "Die gespeicherten W1-Erlaubnisse dieses Chats im gewählten Projekt lesen. "
+            + WEGE_ZUR_WERKBANK,
             {},
             [],
         ),
         (
             "kipm_w1_auftrag_anlegen",
             "W1-Fachauftrag innerhalb einer echten gespeicherten Erlaubnis anlegen; "
-            "optional zuweisen und freigeben. Kein Laufstart und kein Rückfall auf v1.",
+            "optional zuweisen und freigeben. Kein Laufstart und kein Rückfall auf v1. Es gilt "
+            "ausschließlich eine vom Owner gespeicherte W1-Erlaubnis aus kipm_w1_erlaubnisse; sie "
+            "ersetzt nur innerhalb ihres konkreten Umfangs Freds Einzelanweisung, fehlende Rechte "
+            "verlangen eine echte Rückfrage. Das Werkzeug erteilt oder erweitert keine Erlaubnis.",
             {
                 **_w1_anlage[2],
                 "delegation_id": {"type": "integer", "minimum": 1},
@@ -1171,7 +1132,9 @@ WERKZEUGE.append(
     (
         "kipm_w1_auftrag_aktion",
         "Einen neuen W1-Auftrag innerhalb seiner gespeicherten Erlaubnis "
-        "neu planen, zuweisen oder freigeben. Fachrevision und Erlaubnisfassung sind Pflicht.",
+        "neu planen, zuweisen oder freigeben. Fachrevision und Erlaubnisfassung sind Pflicht. "
+        "Es gilt ausschließlich die gespeicherte W1-Erlaubnis (kipm_w1_erlaubnisse); fehlende "
+        "Rechte verlangen eine echte Rückfrage, das Werkzeug erweitert keine Erlaubnis.",
         {
             "auftrag": _AUFTRAG,
             "auftrag_revision": _REVISION,
@@ -1214,6 +1177,7 @@ WERKZEUGE.append(
 _NUR_LESEN = frozenset(
     {
         "kipm_projekte",
+        "kipm_pflegeregeln",
         "kipm_aktionen",
         "kipm_projekt",
         "kipm_auftraege",
@@ -1386,6 +1350,13 @@ def werkzeug_ausfuehren(schluessel: str, request: HttpRequest, name: str, a: dic
         return rufe(reverse("api_aktionen"))
     if name == "kipm_projekte":
         return rufe(reverse("api_projekte"))
+    if name == "kipm_pflegeregeln":
+        return rufe(reverse("api_pflegeregeln"))
+    if name == "kipm_pflegeregeln_aendern":
+        return rufe(
+            reverse("api_pflegeregeln_aendern"),
+            _felder(a, ("text", "erwartete_fassung", "grund")),
+        )
     if name == "kipm_w1_erlaubnisse":
         return rufe(reverse("api_w1_erlaubnisse"))
     if name == "kipm_w1_auftrag_aktion":
@@ -1652,7 +1623,7 @@ def endpunkt(request: HttpRequest, schluessel: str = "") -> HttpResponse:
                 "protocolVersion": gewuenscht if gewuenscht in PROTOKOLLE else PROTOKOLLE[-2],
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "kipm", "title": "Server-KI-PM", "version": "1.1"},
-                "instructions": ANWEISUNGEN,
+                "instructions": anweisungen(),
             },
         )
     if methode == "ping":
