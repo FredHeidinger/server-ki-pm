@@ -653,6 +653,9 @@ def meine_auftraege(request: HttpRequest) -> JsonResponse:
             antwort["wartet_auf_fred"].append(eintrag)
         else:
             antwort["auftraege"].append(eintrag)
+    # Nur für ein einzelnes Projekt; die Liste über alle Projekte nennt keine Tests.
+    if request.projekt is not None:
+        antwort["tests"] = tests_liste.fuer_auftragsliste(request.projekt)
     return JsonResponse(antwort)
 
 

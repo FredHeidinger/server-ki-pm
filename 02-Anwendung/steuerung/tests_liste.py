@@ -24,9 +24,10 @@ legt kein Issue an.
 speichern; dann darf ein neuer Lauf beginnen, der alte bleibt als Eintrag ohne Ergebnis stehen.
 
 Erinnerungen (KIPM-54): Damit eine KI von selbst an Tests denkt, gibt KI-PM ihr die Testliste in
-den Antworten mit, die sie ohnehin liest: beim Sitzungsstart (``fuer_sitzungsstart``), beim Anlegen
-und Planen (``fuer_planung``), beim Übernehmen (``fuer_auftrag``), beim Ergebnis
-(``fuer_ergebnis``) und nach einem Testlauf (``hinweis_nach_lauf``). Alle fünf lesen nur.
+den Antworten mit, die sie ohnehin liest: beim Sitzungsstart (``fuer_sitzungsstart``), in der
+Auftragsliste eines Projekts (``fuer_auftragsliste``, KIPM-63), beim Anlegen und Planen
+(``fuer_planung``), beim Übernehmen (``fuer_auftrag``), beim Ergebnis (``fuer_ergebnis``) und nach
+einem Testlauf (``hinweis_nach_lauf``). Alle sechs lesen nur.
 
 Überblick (KIPM-55): Was Fred im Kasten „Tests“ sieht, stellt ``fuer_ueberblick`` zusammen, mit
 dem Zustand aus ``zustand_jetzt`` und jedem Lauf samt Nummer. Zu tun hat er nur bei einem fälligen
@@ -806,6 +807,17 @@ def fuer_sitzungsstart(projekt: Projekt, modul: Modul | None = None) -> dict:
         len(tests), _STEHT_AN if sichtbar else "", sichtbar, mit_ausfuehrung=True
     )
     return erinnerung | {"ausgeblendet": len(steht_an) - len(sichtbar)}
+
+
+def fuer_auftragsliste(projekt: Projekt) -> dict:
+    """In der Auftragsliste eines Projekts (``kipm_auftraege``): dieselbe Erinnerung wie beim
+    Sitzungsstart, also die fehlgeschlagenen und die fälligen Tests mit Ausführung, oder dass die
+    Testliste fehlt. Ohne Modulauswahl, weil die Liste alle Aufträge des Projekts zeigt. Ein Chat,
+    der nur nachsieht und keinen Auftrag anlegt, läse sonst keinen Hinweis (KIPM-63). Speichert
+    nichts."""
+    erinnerung = fuer_sitzungsstart(projekt)
+    del erinnerung["ausgeblendet"]
+    return erinnerung
 
 
 def fuer_planung(projekt: Projekt) -> dict:

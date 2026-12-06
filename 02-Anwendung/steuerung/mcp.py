@@ -368,7 +368,9 @@ WERKZEUGE = [
         "freigegeben, aber uebernehmbar=false; ordnersperre zeigt Auftrag und Ablauf der Belegung. "
         "Wähle für einen Start nur uebernehmbar=true und prüfe die Zielbindung bei Bedarf "
         "mit kipm_uebernahme_pruefen. Ablauf eines Auftrags: Entwurf → Freigegeben → In Arbeit "
-        "→ Erledigt oder Blockiert, Abbrechen jederzeit; eine Nutzerabnahme gibt es nicht.",
+        "→ Erledigt oder Blockiert, Abbrechen jederzeit; eine Nutzerabnahme gibt es nicht. "
+        "Für ein einzelnes Projekt nennt tests, was von der Testliste ansteht oder dass sie "
+        "fehlt: den hinweis dort befolgen.",
         {
             "alle": {"type": "boolean"},
             "nur_meine": {"type": "boolean"},
