@@ -28,6 +28,7 @@ from . import (
     ordnersperren,
     pflegeregeln,
     sicherung,
+    tests_liste,
     views_delegation,
     views_werkbank,
     werkbank,
@@ -134,7 +135,12 @@ def projekte(request: HttpRequest) -> HttpResponse:
         p.offen = p.auftraege.exclude(zustand__in=Auftrag.ENDZUSTAENDE).count()
         liste = akte.wartet_liste(p)
         haengt = set(werkbank_lauf.haengende(p)) - {x.pk for x in liste if isinstance(x, Auftrag)}
-        p.wartet = len(liste) + len(werkbank.zugang_hinweise(p)) + len(haengt)
+        p.wartet = (
+            len(liste)
+            + len(werkbank.zugang_hinweise(p))
+            + len(haengt)
+            + len(tests_liste.wartet_auf_dich(p))
+        )
         p.version = abgleich.version_anzeige(p)["zustand"]
     return render(
         request,
@@ -219,16 +225,25 @@ SPALTEN = [
     ("entwurf", "Entwurf", Auftrag.ENTWURF, (Auftrag.ENTWURF,)),
     ("freigegeben", "Freigegeben", Auftrag.FREIGEGEBEN, (Auftrag.FREIGEGEBEN,)),
     ("arbeit", "In Arbeit", Auftrag.IN_ARBEIT, (Auftrag.IN_ARBEIT,)),
+    ("tests", "Tests", None, ()),
     ("blockiert", "Blockiert", Auftrag.BLOCKIERT, (Auftrag.BLOCKIERT,)),
     ("erledigt", "Erledigt", Auftrag.ERLEDIGT, (Auftrag.ERLEDIGT,)),
 ]
 PRIO_RANG = dienst.PRIO_RANG
 
 
-def _spalten(auftraege) -> list[dict]:
-    """Aufträge auf die Board-Spalten verteilen; Erledigte nur die letzten zehn."""
+def _spalten(auftraege, tests: list[dict] | None = None) -> list[dict]:
+    """Aufträge auf die Board-Spalten verteilen; Erledigte nur die letzten zehn. Die Sonderspalte
+    „Tests“ trägt keine Aufträge, sondern die Karten aus ``tests_liste.fuer_tafel``; ohne
+    ``tests`` (Tafel über alle Projekte, Projekt ohne Testliste) entfällt sie."""
     spalten = []
     for klasse, titel, haupt, zustaende in SPALTEN:
+        if klasse == "tests":
+            if tests is not None:
+                spalten.append(
+                    {"klasse": klasse, "titel": titel, "hauptzustand": haupt, "karten": tests}
+                )
+            continue
         # Offene Issues haben ihre eigene Spalte; erledigte stehen bei den Erledigten.
         offen_issue = [a for a in auftraege if a.typ == Auftrag.TYP_ISSUE and not a.ist_endzustand]
         if klasse == "issues":
@@ -403,9 +418,10 @@ def hauptaktion(auftrag: Auftrag, pruefpunkte=None, *, mit_wirkung: bool = True)
 
 def wartet_eintraege(projekt: Projekt) -> list[dict]:
     """Einträge für „Wartet auf dich“: zuerst ablaufende Werkbank-Zugänge (KIPM-03), dann
-    liegengebliebene Werkbank-Ausführungen ohne eigenen Eintrag (KIPM-02), dann Aufträge mit ihrem
-    Hauptknopf. Steht ein liegengebliebener Auftrag schon in der Liste, trägt sein Eintrag den
-    Hinweis; die Sitzungsstart-Schnittstelle der Chats bleibt davon unberührt."""
+    liegengebliebene Werkbank-Ausführungen ohne eigenen Eintrag (KIPM-02), dann fehlgeschlagene
+    Tests und fällige Tests von Hand (KIPM-56, Auswahl in ``tests_liste.wartet_auf_dich``), dann
+    Aufträge mit ihrem Hauptknopf. Steht ein liegengebliebener Auftrag schon in der Liste, trägt
+    sein Eintrag den Hinweis; die Sitzungsstart-Schnittstelle der Chats bleibt davon unberührt."""
     haengt = werkbank_lauf.haengende(projekt)
     liste = akte.wartet_liste(projekt)
     eintraege = [
@@ -424,7 +440,9 @@ def wartet_eintraege(projekt: Projekt) -> list[dict]:
         {"a": i["ausf"].auftrag, "h": None, "faellig": False, "still": None, "haengt": i}
         for i in sorted(haengt.values(), key=lambda i: i["seit"])
     ]
-    return [{"werkbank": h} for h in werkbank.zugang_hinweise(projekt)] + zusaetzlich + eintraege
+    tests = [{"test": t} for t in tests_liste.wartet_auf_dich(projekt)]
+    werkbank_ = [{"werkbank": h} for h in werkbank.zugang_hinweise(projekt)]
+    return werkbank_ + zusaetzlich + tests + eintraege
 
 
 def _auftragsliste(request: HttpRequest, liste, vorlage: str, kontext: dict) -> HttpResponse:
@@ -448,7 +466,16 @@ def _auftragsliste(request: HttpRequest, liste, vorlage: str, kontext: dict) -> 
         alle = list(liste)
         for a in alle:
             a.haupt = hauptaktion(a, mit_wirkung=False)
-        kontext["spalten"] = _spalten(alle)
+        # Die Spalte „Tests“ gibt es je Projekt und nur ohne Filter nach Art: Ein Test ist
+        # weder Auftrag noch Issue.
+        tests = None
+        if kontext.get("projekt") is not None and art not in dict(Auftrag.TYPEN):
+            tests = tests_liste.fuer_tafel(
+                kontext["projekt"],
+                modul=kontext["modul_gewaehlt"],
+                ohne_modul=kontext["modul"] == "ohne",
+            )
+        kontext["spalten"] = _spalten(alle, tests)
         kontext["zaehlleiste"] = [
             (s["titel"], len(s["karten"]), s["klasse"])
             for s in kontext["spalten"]

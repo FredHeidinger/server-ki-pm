@@ -9,8 +9,8 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from steuerung import akte, dienst
-from steuerung.models import Auftrag, ChatBindung, OrdnerAnfrage
+from steuerung import akte, api, dienst, tests_liste
+from steuerung.models import Auftrag, ChatBindung, Ereignis, OrdnerAnfrage, Test, Testlauf
 from tests.conftest import arbeitspaket
 from tests.test_klickwege import _blockiert, _projekt_url
 
@@ -29,6 +29,7 @@ ANTWORTFELDER = {
     "ausgeblendet",
     "wartet",
     "handbuch",
+    "tests",
 }
 EINTRAGSFELDER = {
     "nummer",
@@ -43,6 +44,21 @@ EINTRAGSFELDER = {
     "blockade",
 }
 WARTETFELDER = {"art", "nummer", "titel", "text", "faellig"}
+TESTSFELDER = {"vorhanden", "hinweis", "liste", "weitere", "ausgeblendet"}
+TESTEINTRAG = {
+    "kennung",
+    "name",
+    "art",
+    "zustand",
+    "module",
+    "arbeitsorte",
+    "pfadmuster",
+    "faellig_seit",
+    "faellig_grund",
+    "letzter_lauf",
+    "ausfuehrung",
+}
+LAUFFELDER = {"lauf", "ausgang", "stand", "beendet"}
 
 
 def _frei(akteur, projekt, titel, prioritaet="mittel"):
@@ -356,3 +372,191 @@ def test_schluessel_erscheinen_nie(akteur, projekt, bindung):
 
 def test_kein_zugriff_mit_sitzung(owner_client, projekt):
     assert owner_client.get(PFAD).status_code == 401
+
+
+# --- Feld „tests“ (KIPM-54): KI-PM erinnert an fällige und fehlgeschlagene Tests ----------------
+
+
+def _test(
+    akteur, projekt, name, zustand=Test.FAELLIG, ausfuehrung="uv run pytest", **gehoert_zu
+) -> Test:
+    t = tests_liste.anlegen(akteur, projekt, name=name, ausfuehrung=ausfuehrung, **gehoert_zu)
+    if zustand != Test.FAELLIG:
+        Test.objects.filter(pk=t.pk).update(zustand=zustand, faellig_seit=None, faellig_grund="")
+        t.refresh_from_db()
+    return t
+
+
+def _gelaufen(akteur, test, ausgang) -> Testlauf:
+    lauf = tests_liste.lauf_beginnen(akteur, test)
+    return tests_liste.lauf_ergebnis(
+        akteur, test, lauf=lauf, ausgang=ausgang, befehl="uv run pytest", stand="abc1234"
+    )
+
+
+def test_tests_ohne_testliste_sagt_es(akteur, projekt, bindung):
+    d = _start(bindung.klartext).json()
+    assert d["vertrag"] == 1 and api.SITZUNGSSTART_VERTRAG == 1
+    assert set(d["tests"]) == TESTSFELDER
+    assert d["tests"]["vorhanden"] == 0 and d["tests"]["liste"] == []
+    assert "Dieses Projekt hat noch keine Testliste" in d["tests"]["hinweis"]
+    assert "kipm_test_anlegen" in d["tests"]["hinweis"]
+    # Auch eine Liste, in der nichts mehr gebraucht wird, ist keine Testliste.
+    t = _test(akteur, projekt, "Alt")
+    tests_liste.nicht_mehr_gebraucht(akteur, t, erwartete_revision=1, grund="entfällt")
+    d = _start(bindung.klartext).json()
+    assert d["tests"]["vorhanden"] == 0 and "noch keine Testliste" in d["tests"]["hinweis"]
+
+
+def test_tests_nennt_faellige_und_fehlgeschlagene(akteur, projekt, bindung):
+    faellig = _test(akteur, projekt, "Durchgang Rechnung", module=["kern"], pfadmuster=["src/**"])
+    _test(akteur, projekt, "Bestanden", Test.BESTANDEN)
+    rot = _test(akteur, projekt, "Verbindung Bank")
+    lauf = _gelaufen(akteur, rot, "fehlgeschlagen")
+    weg = _test(akteur, projekt, "Alt")
+    tests_liste.nicht_mehr_gebraucht(akteur, weg, erwartete_revision=1, grund="entfällt")
+    still = _test(akteur, projekt, "Ohne Ergebnis")
+    alt = tests_liste.lauf_beginnen(akteur, still)
+    Testlauf.objects.filter(pk=alt.pk).update(
+        begonnen_am=timezone.now() - datetime.timedelta(hours=dienst.STILL_STUNDEN + 1)
+    )
+    laeuft = _test(akteur, projekt, "Läuft gerade")
+    tests_liste.lauf_beginnen(akteur, laeuft)
+
+    d = _start(bindung.klartext).json()["tests"]
+
+    assert set(d) == TESTSFELDER and d["vorhanden"] == 5 and d["weitere"] == 0
+    assert d["ausgeblendet"] == 0
+    # Fehlgeschlagene zuerst, dann die fälligen nach Nummer; „läuft“ ohne Ergebnis gilt als fällig.
+    assert [(e["kennung"], e["zustand"]) for e in d["liste"]] == [
+        (rot.kennung, "fehlgeschlagen"),
+        (faellig.kennung, "faellig"),
+        (still.kennung, "faellig"),
+    ]
+    for e in d["liste"]:
+        assert set(e) == TESTEINTRAG
+    rot_json, faellig_json, still_json = d["liste"]
+    # Ein Testergebnis nennt immer seine Laufnummer.
+    assert set(rot_json["letzter_lauf"]) == LAUFFELDER
+    assert rot_json["letzter_lauf"]["lauf"] == lauf.pk
+    assert rot_json["letzter_lauf"]["ausgang"] == "fehlgeschlagen"
+    assert rot_json["letzter_lauf"]["stand"] == "abc1234"
+    assert faellig_json == {
+        "kennung": "T-1",
+        "name": "Durchgang Rechnung",
+        "art": "automatisch",
+        "zustand": "faellig",
+        "module": ["kern"],
+        "arbeitsorte": [],
+        "pfadmuster": ["src/**"],
+        "faellig_seit": faellig.faellig_seit.isoformat(),
+        "faellig_grund": "neu angelegt",
+        "letzter_lauf": None,
+        "ausfuehrung": "uv run pytest",
+    }
+    assert still_json["letzter_lauf"]["lauf"] == alt.pk and still_json["faellig_seit"] is None
+    assert "kipm_test_beginnen" in d["hinweis"] and "kipm_test_ergebnis" in d["hinweis"]
+    # Die Ausführung steht beim Test; der Hinweis schickt nicht mehr zu kipm_tests (CMS-13).
+    assert "aus kipm_tests" not in d["hinweis"] and "Ausführung" in d["hinweis"]
+    assert "Issue" in d["hinweis"]
+
+
+def test_tests_ohne_anstehendes_hat_keinen_hinweis(akteur, projekt, bindung):
+    _test(akteur, projekt, "Bestanden", Test.BESTANDEN)
+    d = _start(bindung.klartext).json()["tests"]
+    assert d == {"vorhanden": 1, "hinweis": "", "liste": [], "weitere": 0, "ausgeblendet": 0}
+
+
+def test_tests_ohne_projekt_ist_null(akteur, projekt, pc_zugang):
+    _test(akteur, projekt, "Durchgang")
+    d = _start(pc_zugang.klartext, **{"X-KIPM-Ordner": r"W:\Fremd"}).json()
+    assert d["projekt"] is None and d["tests"] is None
+
+
+def test_tests_hoechstens_zwanzig_und_weitere(akteur, projekt, bindung):
+    for i in range(tests_liste.ERINNERN_HOECHSTENS + 3):
+        _test(akteur, projekt, f"Test {i}")
+    d = _start(bindung.klartext).json()["tests"]
+    assert len(d["liste"]) == tests_liste.ERINNERN_HOECHSTENS == 20 and d["weitere"] == 3
+    assert d["vorhanden"] == 23
+
+
+def test_tests_im_modul_nur_dessen_tests_und_die_ohne_modul(akteur, projekt, pc_zugang):
+    kern = projekt.module.get(kennung="kern")
+    unter = dienst.modul_anlegen(akteur, projekt, kennung="unter", name="Unter", eltern=kern)
+    dienst.modul_anlegen(akteur, projekt, kennung="tief", name="Tief", eltern=unter)
+    anderes = dienst.modul_anlegen(akteur, projekt, kennung="anderes", name="Anderes")
+    dienst.arbeitsort_anlegen(
+        akteur, projekt, kennung="anderes-ort", name="Anderer Ordner", modul=anderes
+    )
+    dienst.arbeitsort_anlegen(
+        akteur,
+        projekt,
+        kennung="unter-ort",
+        name="Unterordner",
+        pfad=r"C:\Synth\Unter",
+        modul=unter,
+    )
+    _test(akteur, projekt, "Im Kern", module=["kern"])  # Modul darüber: zählt mit
+    _test(akteur, projekt, "Im Unter", module=["unter"])
+    _test(akteur, projekt, "Fremd", module=["anderes"])
+    _test(akteur, projekt, "Ganzes Projekt")
+    _test(akteur, projekt, "Nur Ort", arbeitsorte=["repo"])  # Ort ohne Modul: ganzes Projekt
+    _test(akteur, projekt, "Im Darunter", module=["tief"])  # Untermodul: zählt mit
+    # Ein Arbeitsort eines anderen Moduls ordnet den Test diesem Modul zu.
+    _test(akteur, projekt, "Fremder Ort", arbeitsorte=["anderes-ort"])
+
+    d = _start(pc_zugang.klartext, **{"X-KIPM-Ordner": r"C:\Synth\Unter\src"}).json()
+
+    assert d["modul"] == "unter"
+    assert [e["name"] for e in d["tests"]["liste"]] == [
+        "Im Kern",
+        "Im Unter",
+        "Ganzes Projekt",
+        "Nur Ort",
+        "Im Darunter",
+    ]
+    assert d["tests"]["ausgeblendet"] == 2 and d["tests"]["vorhanden"] == 7
+    # Ohne Modul der Sitzung steht alles da.
+    alle = _start(pc_zugang.klartext, **{"X-KIPM-Projekt": projekt.kennung}).json()["tests"]
+    assert len(alle["liste"]) == 7 and alle["ausgeblendet"] == 0
+
+
+def test_tests_schreibt_nichts_und_legt_kein_ereignis_an(akteur, projekt, bindung):
+    rot = _test(akteur, projekt, "Verbindung Bank")
+    _gelaufen(akteur, rot, "fehlgeschlagen")
+    still = _test(akteur, projekt, "Ohne Ergebnis")
+    alt = tests_liste.lauf_beginnen(akteur, still)
+    Testlauf.objects.filter(pk=alt.pk).update(
+        begonnen_am=timezone.now() - datetime.timedelta(hours=dienst.STILL_STUNDEN + 1)
+    )
+
+    def abbild():
+        return {
+            m._meta.label: serializers.serialize("json", m.objects.all())
+            for m in apps.get_app_config("steuerung").get_models()
+        }
+
+    vorher, ereignisse = abbild(), Ereignis.objects.count()
+    d = _start(bindung.klartext).json()
+    assert len(d["tests"]["liste"]) == 2
+    assert abbild() == vorher and Ereignis.objects.count() == ereignisse
+    still.refresh_from_db()
+    assert still.zustand == Test.LAEUFT  # die Anzeige „fällig“ wird nicht gespeichert
+
+
+def test_tests_fremdes_projekt_und_schluessel_erscheinen_nie(akteur, projekt, projekt_b, bindung):
+    token = "ghp_" + "a" * 30
+    _test(akteur, projekt_b, "fremder-test-geheim")
+    eigen = _test(
+        akteur,
+        projekt,
+        f"Durchgang {token}",
+        ausfuehrung=f"make test {token}",
+        pfadmuster=[f"src/{token}/**"],
+    )
+    antwort = _start(bindung.klartext)
+    text = antwort.content.decode()
+    assert "fremder-test-geheim" not in text and token not in text
+    assert [e["kennung"] for e in antwort.json()["tests"]["liste"]] == [eigen.kennung]
+    assert "make test" in antwort.json()["tests"]["liste"][0]["ausfuehrung"]

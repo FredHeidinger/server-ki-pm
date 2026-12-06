@@ -1,0 +1,60 @@
+{% comment %}Kasten „Tests“ im Überblick (KIPM-55). Was hier steht, in welcher Reihenfolge und wann die Knöpfe erscheinen, regelt allein tests_liste.fuer_ueberblick; die Vorlage stellt nur dar. Sie hat drei Teile und bindet sich für die zwei kleinen selbst ein: mit „lauf“ der Satz zu einem Lauf (immer mit Nummer), mit „einzel“ die Einzelheiten eines Tests, sonst der Kasten.{% endcomment %}
+{% if lauf %}{% if lauf.beendet %}Lauf {{ lauf.lauf }}: {{ lauf.ausgang_wort }} am {{ lauf.beendet|date:"d.m.Y H:i" }}, {% if lauf.stand %}Stand {{ lauf.stand }}{% else %}{{ lauf.befehl }}{% endif %}{% elif lauf.ohne_ergebnis %}Lauf {{ lauf.lauf }} begonnen am {{ lauf.begonnen|date:"d.m.Y H:i" }}, ohne Ergebnis{% else %}Lauf {{ lauf.lauf }} läuft seit {{ lauf.begonnen|date:"d.m.Y H:i" }}{% endif %}{% elif einzel %}
+<div class="testinhalt">
+  {% if einzel.grund %}<p><strong>Warum nicht mehr gebraucht:</strong> {{ einzel.grund|linebreaksbr }}</p>{% endif %}
+  {% if einzel.beschreibung %}<p>{{ einzel.beschreibung|linebreaksbr }}</p>{% endif %}
+  <dl class="testangaben">
+    <dt>Art</dt><dd>{{ einzel.art }}</dd>
+    <dt>Gehört zu</dt><dd>{{ einzel.gehoert_zu|join:" · " }}</dd>
+    <dt>Ausführung</dt><dd>{{ einzel.ausfuehrung|linebreaksbr }}</dd>
+    {% if einzel.aenderung %}<dt>{% if einzel.aenderung.erst_nach_lauf %}Neue Änderung{% else %}Fällig seit{% endif %}</dt><dd>{{ einzel.aenderung.seit|date:"d.m.Y H:i" }}{% if einzel.aenderung.grund %}: {{ einzel.aenderung.grund }}{% endif %}{% if einzel.aenderung.erst_nach_lauf %} (danach wieder fällig){% endif %}</dd>{% endif %}
+  </dl>
+  <h3>Letzte Läufe</h3>
+  {% if einzel.laeufe %}
+  <ul class="laeufe">{% for l in einzel.laeufe %}<li>{% include "steuerung/_tests_kasten.html" with lauf=l einzel=None %}{% if l.beendet and l.stand %} · {{ l.befehl }}{% endif %} · gemeldet von {{ l.gemeldet_von }}</li>{% endfor %}</ul>
+  {% if einzel.weitere_laeufe %}<p class="gedaempft klein">und {{ einzel.weitere_laeufe }} ältere{% if einzel.weitere_laeufe == 1 %}r Lauf{% else %} Läufe{% endif %}</p>{% endif %}
+  {% else %}<p class="gedaempft klein">Noch nie gelaufen.</p>{% endif %}
+</div>
+{% else %}
+<section class="box" id="tests" aria-labelledby="h-tests">
+  <h2 id="h-tests">Tests</h2>
+  {% if tests.tests %}
+  <p class="testzaehlung gedaempft klein">{% for wort, zahl in tests.zaehlung %}{{ zahl }} {{ wort }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+  <ul class="testliste">{% for z in tests.tests %}
+    <li id="test-{{ z.nummer }}">
+      <details class="test">
+        <summary>
+          <span class="testkopf"><span><span class="nr">{{ z.kennung }}</span> <strong>{{ z.name }}</strong></span><span class="status test-{{ z.zustand }}">{{ z.zustand_wort }}</span></span>
+          <span class="testneben">Gehört zu: {{ z.gehoert_zu|join:" · " }}</span>
+          <span class="testneben">Letzter Lauf: {% if z.letzter_lauf %}{% include "steuerung/_tests_kasten.html" with lauf=z.letzter_lauf %}{% else %}noch nie gelaufen{% endif %}</span>
+          {% if z.aenderung and not z.aenderung.erst_nach_lauf %}<span class="testneben">fällig seit {{ z.aenderung.seit|date:"d.m.Y H:i" }}{% if z.aenderung.grund %}: {{ z.aenderung.grund }}{% endif %}</span>{% endif %}
+        </summary>
+        {% include "steuerung/_tests_kasten.html" with einzel=z %}
+      </details>
+      {% if z.melden %}
+      <form method="post" action="{% url 'test_von_hand' kennung=projekt.kennung nummer=z.nummer %}" class="testmelden">{% csrf_token %}<input type="hidden" name="stand" value="{{ z.melden.stand }}">
+        <p><strong>Von Hand zu prüfen:</strong> {{ z.ausfuehrung|linebreaksbr }}</p>
+        <div class="testknoepfe"><button type="submit" name="ausgang" value="bestanden" class="knopf zweit klein"{% if z.melden.gesperrt %} disabled{% endif %}>bestanden</button><button type="submit" name="ausgang" value="fehlgeschlagen" class="knopf zweit klein"{% if z.melden.gesperrt %} disabled{% endif %}>nicht bestanden</button></div>
+        {% if z.melden.gesperrt %}<p class="gedaempft klein">{{ z.melden.gesperrt }}</p>{% endif %}
+      </form>
+      {% endif %}
+    </li>{% endfor %}
+  </ul>
+  <p class="gedaempft klein">Automatische Tests führt die KI aus und meldet sie. Für dich gibt es nur bei einem fälligen Test von Hand etwas zu tun.</p>
+  {% elif tests.ausser_betrieb %}
+  <p class="gedaempft">Kein Test in Betrieb.</p>
+  {% else %}
+  <p class="gedaempft">Noch keine Tests. Der Chat schlägt Tests über Nahtstellen vor (Stellen, an denen getrennt geprüfte Teile zusammenarbeiten) und trägt sie nach deinem Ja ein.</p>
+  {% endif %}
+  {% if tests.ausser_betrieb %}
+  <details class="tests-archiv"><summary>Nicht mehr gebraucht ({{ tests.ausser_betrieb|length }})</summary>
+    <ul class="testliste">{% for z in tests.ausser_betrieb %}
+      <li id="test-{{ z.nummer }}">
+        <span class="testkopf"><span><span class="nr">{{ z.kennung }}</span> <strong>{{ z.name }}</strong></span><span class="status test-{{ z.zustand }}">{{ z.zustand_wort }}</span></span>
+        {% include "steuerung/_tests_kasten.html" with einzel=z %}
+      </li>{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endif %}

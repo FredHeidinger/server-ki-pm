@@ -7,6 +7,13 @@
       {% if w.werkbank.art == 'konflikt' %}<p class="eintragtitel"><a href="{% url 'verbindungen' %}#werkbank">Werkbank {{ w.werkbank.name }} meldet {{ w.werkbank.anzahl }} unbekannte Ausführung{{ w.werkbank.anzahl|pluralize:",en" }} (Wiederherstellung?) – prüfen und klären</a></p>
       {% else %}<p class="eintragtitel"><a href="{% url 'verbindungen' %}#werkbank">Zugang der Werkbank {{ w.werkbank.name }} {% if w.werkbank.art == 'abgelaufen' %}ist am {{ w.werkbank.am|date:"d.m.Y" }} abgelaufen{% else %}läuft am {{ w.werkbank.am|date:"d.m.Y" }} ab{% endif %} – erneuern</a></p>{% endif %}
     </li>
+    {% elif w.test %}{% comment %}Tests, die auf Fred warten (KIPM-56): Auswahl in tests_liste.wartet_auf_dich.{% endcomment %}
+    <li class="eintrag {% if w.test.zustand == 'fehlgeschlagen' %}eintrag-blockade{% else %}eintrag-faellig{% endif %}">
+      <div class="eintragkopf"><span class="eintragart">{% if w.test.zustand == 'fehlgeschlagen' %}Test fehlgeschlagen{% else %}Test von Hand fällig{% endif %}</span><span class="eintragzeit">{{ w.test.seit|date:"d.m. H:i" }}</span></div>
+      <p class="eintragtitel"><a href="{% url 'projekt_detail' kennung=projekt.kennung %}#test-{{ w.test.nummer }}"><span class="nr">{{ w.test.kennung }}</span> {{ w.test.name }}</a></p>
+      {% if w.test.zustand == 'fehlgeschlagen' %}<p class="eintragtext">{% if w.test.letzter_lauf %}{% include "steuerung/_tests_kasten.html" with lauf=w.test.letzter_lauf %}<br>{% endif %}Sag es dem Chat des Projekts: Er schlägt dir dazu ein Issue vor.</p>
+      {% else %}<p class="eintragtext">Die Schritte und die Knöpfe „bestanden“ und „nicht bestanden“ stehen beim Test im Kasten „Tests“.</p>{% endif %}
+    </li>
     {% elif w.e %}
     <li class="eintrag eintrag-frage">
       <div class="eintragkopf"><span class="eintragart">Offene Entscheidung</span><span class="eintragzeit">{{ w.e.vorgeschlagen_am|date:"d.m. H:i" }}</span></div>

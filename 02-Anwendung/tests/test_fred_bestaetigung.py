@@ -38,6 +38,7 @@ LESEN = {
     "kipm_verschiebeziele",
     "kipm_verschieben_pruefen",
     "kipm_pflegeregeln",
+    "kipm_tests",
 }
 ARBEIT = {
     "kipm_uebernehmen",
@@ -48,6 +49,9 @@ ARBEIT = {
     "kipm_ergebnis",
     "kipm_warten_auf_lieferung",
     "kipm_lieferung_melden",
+    # Testläufe melden gilt wie die Arbeit am Auftrag (tests/test_testliste_schnittstelle.py).
+    "kipm_test_beginnen",
+    "kipm_test_ergebnis",
 }
 # Legt nichts fest; erst Freds Antwort macht daraus eine Entscheidung (tests/test_offene_entscheidungen.py).
 # Ein Aktionsvorschlag wirkt erst mit Freds Bestätigung in der Oberfläche (tests/test_auftragsaktionen.py).
@@ -87,6 +91,8 @@ AENDERND = {
     "kipm_wissenskante_setzen",
     "kipm_wissenskante_aufheben",
     "kipm_pflegeregeln_aendern",
+    "kipm_test_anlegen",
+    "kipm_test_aendern",
 }
 
 
@@ -159,6 +165,7 @@ def bestand(client, akteur, projekt, bindung, pc_zugang):
     text = rufe("kipm_text_anlegen", titel="Notiz", text="Inhalt")["unterlage"]
     entscheidung = rufe("kipm_entscheidung_eintragen", entscheidung="Es gilt.")["entscheidung"]
     meilenstein = rufe("kipm_meilenstein_anlegen", name="Erste Version")["meilenstein"]
+    test = rufe("kipm_test_anlegen", name="Durchgang", ausfuehrung="uv run pytest")["test"]
     kante = wissensgraph.kante_setzen(
         akteur, projekt, quelle=entscheidung["nummer"], art="gilt_fuer", pfad="docs/"
     )
@@ -247,6 +254,12 @@ def bestand(client, akteur, projekt, bindung, pc_zugang):
             "erwartete_fassung": 1,
             "grund": "Probe",
         },
+        "kipm_test_anlegen": {"name": "Zweiter Durchgang", "ausfuehrung": "uv run pytest"},
+        "kipm_test_aendern": {
+            "test": test["kennung"],
+            "revision": test["revision"],
+            "name": "Umbenannter Durchgang",
+        },
     }
 
 
@@ -313,6 +326,8 @@ def test_jede_aendernde_route_ist_eingeordnet():
         "sitzung_beendet",  # kein Werkzeug: nur der Hook beim Schließen eines Chats
         "w1_auftrag_anlegen",
         "w1_auftrag_aktion",
+        "testlauf_beginnen",
+        "testlauf_ergebnis",
     }
     assert getattr(routen["w1_auftrag_anlegen"], "w1_delegiert", False)
     assert getattr(routen["w1_auftrag_aktion"], "w1_delegiert", False)

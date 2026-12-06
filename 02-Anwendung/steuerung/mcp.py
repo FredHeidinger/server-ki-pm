@@ -18,7 +18,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse, QueryDict
 from django.urls import resolve, reverse
 from django.views.decorators.csrf import csrf_exempt
 
-from . import dienst, pflegeregeln
+from . import dienst, pflegeregeln, tests_liste
 from .akte import WEGE_ZUR_WERKBANK
 
 PROTOKOLLE = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
@@ -78,6 +78,19 @@ _LIEFERKETTEN_BESTAETIGT = {
     "description": "Nur nach Freds ausdrücklichem Ja: Lieferketten trennen (siehe Ablehnung)",
 }
 _LISTE = {"type": "array", "items": {"type": "string"}}
+_TEST = {
+    "type": "string",
+    "description": "Testnummer des eigenen Projekts aus kipm_tests, z. B. T-3",
+}
+_TEST_ANGABEN = {
+    "name": _TEXT,
+    "ausfuehrung": _TEXT,
+    "beschreibung": _TEXT,
+    "art": {"type": "string", "enum": ["automatisch", "hand"]},
+    "module": _LISTE,
+    "arbeitsorte": _LISTE,
+    "pfadmuster": _LISTE,
+}
 _HANDBUCH = {
     "type": "string",
     "enum": ["kapitel", "grundsatz", "kein"],
@@ -1016,6 +1029,68 @@ WERKZEUGE = [
         },
         ["meilenstein", "revision"],
     ),
+    (
+        "kipm_tests",
+        "Testliste des Projekts: je Test Nummer, name, beschreibung, „gehört zu“ (module, "
+        "arbeitsorte, pfadmuster; alle drei leer = ganzes Projekt), ausfuehrung, art, zustand "
+        "(neu, faellig, laeuft, bestanden, fehlgeschlagen, nicht_mehr_gebraucht), faellig_seit "
+        "und faellig_grund, revision und letzter_lauf. faellig ohne faellig_seit heißt: Der "
+        "letzte Lauf blieb ohne Ergebnis, ein neuer darf beginnen. Mit test nur dieser eine, "
+        "dazu seine letzten Läufe mit Ausgabe",
+        {"test": _TEST},
+        [],
+    ),
+    (
+        "kipm_test_anlegen",
+        "Test in die Testliste des Projekts eintragen: name, ausfuehrung (der Befehl; bei "
+        "art=hand die Schritte für Fred) und „gehört zu“: module und arbeitsorte (Kennungen aus "
+        "kipm_projekt), pfadmuster (z. B. src/rechnung/**); alle drei leer heißt ganzes Projekt. "
+        "Der Test ist sofort fällig und wird es wieder, sobald ein passender Auftrag erledigt ist",
+        _TEST_ANGABEN,
+        ["name", "ausfuehrung"],
+    ),
+    (
+        "kipm_test_aendern",
+        "Test ändern: nur Angegebenes ändert sich, eine leere Liste bei module, arbeitsorte oder "
+        "pfadmuster entfernt die Zuordnung; revision aus kipm_tests. Geänderte ausfuehrung oder "
+        "geändertes „gehört zu“ macht ihn fällig. Außer Betrieb setzen (gelöscht wird nie): "
+        "nicht_mehr_gebraucht=true mit grund, ohne weitere Angaben",
+        {
+            "test": _TEST,
+            "revision": {"type": "integer", "description": "Revision aus kipm_tests"},
+            **_TEST_ANGABEN,
+            "nicht_mehr_gebraucht": {"type": "boolean"},
+            "grund": _TEXT,
+        },
+        ["test", "revision"],
+    ),
+    (
+        "kipm_test_beginnen",
+        "Beginn eines Testlaufs melden, bevor du den Test ausführst; er steht dann auf „läuft“. "
+        "KI-PM führt selbst nichts aus. Die Antwort nennt lauf: Diese Nummer gehört in "
+        "kipm_test_ergebnis. Läuft schon ein Lauf, wird abgelehnt; nach "
+        f"{dienst.STILL_STUNDEN} Stunden ohne Ergebnis darf ein neuer beginnen",
+        {"test": _TEST},
+        ["test"],
+    ),
+    (
+        "kipm_test_ergebnis",
+        "Ergebnis eines Testlaufs melden: lauf aus kipm_test_beginnen, ausgang, befehl (was du "
+        "ausgeführt hast), stand (der Commit, auf dem er lief) und ausgabe (das Ende zählt, "
+        f"höchstens {tests_liste.AUSGABE_LAENGE} Zeichen). Fehlt Lauf, Befehl, Stand oder "
+        "Ausgang, wird abgelehnt; ob die Angaben stimmen, prüft KI-PM nicht. Kam während des "
+        "Laufs eine Änderung, ist der Test danach wieder fällig. Ein fehlgeschlagener Test "
+        "ändert keinen Auftrag",
+        {
+            "test": _TEST,
+            "lauf": {"type": "integer", "description": "Nummer aus kipm_test_beginnen"},
+            "ausgang": {"type": "string", "enum": ["bestanden", "fehlgeschlagen"]},
+            "befehl": _TEXT,
+            "stand": {"type": "string", "description": "Commit, höchstens 80 Zeichen"},
+            "ausgabe": _TEXT,
+        },
+        ["test", "lauf", "ausgang", "befehl", "stand"],
+    ),
 ]
 
 # Werkzeug -> (URL-Name, Felder, die unverändert in den Rumpf gehen)
@@ -1076,6 +1151,16 @@ _PFLEGEWERKZEUGE = {
     "kipm_meilenstein_aendern": (
         "api_meilenstein_aendern",
         ("meilenstein", "revision", "name", "datum"),
+    ),
+    "kipm_test_anlegen": ("api_test_anlegen", tuple(_TEST_ANGABEN)),
+    "kipm_test_aendern": (
+        "api_test_aendern",
+        ("test", "revision", *_TEST_ANGABEN, "nicht_mehr_gebraucht", "grund"),
+    ),
+    "kipm_test_beginnen": ("api_test_beginnen", ("test",)),
+    "kipm_test_ergebnis": (
+        "api_test_ergebnis",
+        ("test", "lauf", "ausgang", "befehl", "stand", "ausgabe"),
     ),
 }
 
@@ -1191,6 +1276,7 @@ _NUR_LESEN = frozenset(
         "kipm_entscheidungen",
         "kipm_was_gilt",
         "kipm_meilensteine",
+        "kipm_tests",
         "kipm_verschiebeziele",
         "kipm_verschieben_pruefen",
         "kipm_w1_erlaubnisse",
@@ -1206,6 +1292,9 @@ _ARBEIT_AM_AUFTRAG = frozenset(
         "kipm_hindernis",
         "kipm_fehler",
         "kipm_ergebnis",
+        # Testläufe melden gilt wie die Arbeit an einem Auftrag (KIPM-53).
+        "kipm_test_beginnen",
+        "kipm_test_ergebnis",
     }
 )
 _FRAGE_AN_FRED = frozenset({"kipm_entscheidung_fragen", "kipm_aktion_vorschlagen"})
@@ -1513,6 +1602,9 @@ def werkzeug_ausfuehren(schluessel: str, request: HttpRequest, name: str, a: dic
         return rufe(reverse("api_entscheidungen"))
     if name == "kipm_meilensteine":
         return rufe(reverse("api_meilensteine"))
+    if name == "kipm_tests":
+        abfrage = urlencode({"test": a["test"]}) if a.get("test") else ""
+        return rufe(reverse("api_tests") + ("?" + abfrage if abfrage else ""))
     if name == "kipm_entscheidung_aendern":
         daten = _felder(a, ("entscheidung", "stand", "warum", "zurueckziehen", "grund"))
         daten |= _felder(a, ("kapitel", "alt", "neu"))

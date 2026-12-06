@@ -71,6 +71,8 @@ TABELLEN = (
     "wissenskante",
     "auftragskapitel",
     "pflegeregeln",
+    "test",
+    "testlauf",
     "githubzugang",
 )
 # Ohne Bestandswert: Sitzungssperren mit Ablauf und der jederzeit neu lesbare GitHub-Versionsstand.

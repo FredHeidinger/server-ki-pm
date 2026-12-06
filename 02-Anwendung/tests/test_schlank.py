@@ -140,6 +140,12 @@ def test_mcp_kennt_nur_die_schlanken_werkzeuge():
         "kipm_meilensteine",
         "kipm_meilenstein_anlegen",
         "kipm_meilenstein_aendern",
+        # KIPM-53: Testliste je Projekt.
+        "kipm_tests",
+        "kipm_test_anlegen",
+        "kipm_test_aendern",
+        "kipm_test_beginnen",
+        "kipm_test_ergebnis",
     }
     for wort in ("kipm_stand_melden", "Funktionen", "Nachweise", "Installationen meldest"):
         assert wort not in mcp.anweisungen()

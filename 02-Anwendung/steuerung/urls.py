@@ -75,6 +75,11 @@ urlpatterns = [
     path("projekt/<slug:kennung>/", views_akte.ueberblick, name="projekt_detail"),
     path("projekt/<slug:kennung>/profil/", views_akte.profil, name="akte_profil"),
     path(
+        "projekt/<slug:kennung>/tests/<int:nummer>/von-hand/",
+        views_akte.test_von_hand,
+        name="test_von_hand",
+    ),
+    path(
         "projekt/<slug:kennung>/meilensteine/neu/",
         views_akte.meilenstein_neu,
         name="meilenstein_neu",
@@ -342,6 +347,11 @@ urlpatterns = [
     path("api/meilensteine/", api.meilensteine, name="api_meilensteine"),
     path("api/meilensteine/anlegen/", api.meilenstein_anlegen, name="api_meilenstein_anlegen"),
     path("api/meilensteine/aendern/", api.meilenstein_aendern, name="api_meilenstein_aendern"),
+    path("api/tests/", api.testliste_lesen, name="api_tests"),
+    path("api/tests/anlegen/", api.testliste_anlegen, name="api_test_anlegen"),
+    path("api/tests/aendern/", api.testliste_aendern, name="api_test_aendern"),
+    path("api/tests/beginnen/", api.testlauf_beginnen, name="api_test_beginnen"),
+    path("api/tests/ergebnis/", api.testlauf_ergebnis, name="api_test_ergebnis"),
     path("api/entscheidungen/", api.entscheidungen, name="api_entscheidungen"),
     path(
         "api/entscheidungen/eintragen/",

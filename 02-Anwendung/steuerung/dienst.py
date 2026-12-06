@@ -900,6 +900,7 @@ BINDUNG_VERWEISE = (
     ("Projekt", "blockadenabgleich_zugang"),
     ("Klaerungsregel", "zugang"),
     ("Planungsfortsetzung", "zugang"),
+    ("Testlauf", "bindung"),
 )
 
 
@@ -3208,6 +3209,10 @@ def ergebnis_einreichen(
             anlass=zusammenfassung.strip()[:200],
             revision=str(revision_nr),
         )
+        if aktuell.zustand == Auftrag.ERLEDIGT:
+            from . import tests_liste
+
+            tests_liste.faellig_setzen(akteur, aktuell, ergebnis)
     auftrag.refresh_from_db()
     return ergebnis
 

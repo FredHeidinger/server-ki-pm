@@ -5,6 +5,21 @@
   <section class="spalte spalte-{{ spalte.klasse }}{% if not spalte.karten %} ist-leer{% endif %}" aria-labelledby="spalte-{{ spalte.klasse }}">
     <h3 id="spalte-{{ spalte.klasse }}">{{ spalte.titel }} <span class="anzahl">{{ spalte.karten|length }}</span></h3>
     <div class="spaltenkarten">
+    {% if spalte.klasse == "tests" %}{% comment %}Sonderspalte „Tests“ (KIPM-56): Karten aus tests_liste.fuer_tafel; zu tun ist hier nichts, die Karte führt zum Test im Überblick.{% endcomment %}
+    {% for t in spalte.karten %}
+    <article class="karte testkarte">
+      <a class="kartentitel" href="{% url 'projekt_detail' kennung=projekt.kennung %}#test-{{ t.nummer }}"><span class="nr">{{ t.kennung }}</span> {{ t.name }}</a>
+      <p class="kartenlauf">{% if t.letzter_lauf %}{% include "steuerung/_tests_kasten.html" with lauf=t.letzter_lauf %}{% else %}noch nie gelaufen{% endif %}</p>
+      <div class="kartenfuss">
+        <span class="status test-{{ t.zustand }}">{{ t.zustand_wort }}</span>
+        {% if t.von_hand %}<span class="kartenort" title="Art">von Hand</span>{% endif %}
+        <span class="kartenort" title="Gehört zu">{{ t.gehoert_zu|join:" · " }}</span>
+      </div>
+    </article>
+    {% empty %}
+    <p class="leer klein">leer</p>
+    {% endfor %}
+    {% else %}
     {% for a in spalte.karten %}
     <article class="karte prio-{{ a.prioritaet }}{% if a.typ == 'issue' %} ist-issue{% endif %}">
       {% if a.typ == "issue" %}<span class="issue">Issue</span>{% endif %}
@@ -24,6 +39,7 @@
     {% empty %}
     <p class="leer klein">leer</p>
     {% endfor %}
+    {% endif %}
     </div>
   </section>
 {% endfor %}

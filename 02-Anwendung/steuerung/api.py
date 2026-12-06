@@ -31,6 +31,7 @@ from . import (
     pflegeregeln,
     regelpruefung,
     stufenregeln,
+    tests_liste,
     uebernahmevorschau,
     werkbank,
     wissensgraph,
@@ -225,6 +226,7 @@ def sitzungsstart(request: HttpRequest) -> JsonResponse:
         "ausgeblendet": 0,
         "wartet": [],
         "handbuch": None,
+        "tests": None,
     }
     if projekt is None:
         return JsonResponse(antwort)
@@ -241,6 +243,7 @@ def sitzungsstart(request: HttpRequest) -> JsonResponse:
             "ausgeblendet": len(dienst.offene_eintraege(projekt)) - len(offen) if modul else 0,
             "wartet": [_wartet_eintrag(x) for x in akte.wartet_liste(projekt, modul)],
             "handbuch": handbuch.fuer_sitzung(projekt, bindung),
+            "tests": tests_liste.fuer_sitzungsstart(projekt, modul),
         }
     )
     return JsonResponse(antwort)
@@ -700,7 +703,12 @@ def auftrag_anlegen(request: HttpRequest, daten: dict) -> JsonResponse:
             kapitel=kapitel,
         )
     return JsonResponse(
-        {"ok": True, "auftrag": _auftrag_json(auftrag, mit_details=True)}, status=201
+        {
+            "ok": True,
+            "auftrag": _auftrag_json(auftrag, mit_details=True),
+            "tests": tests_liste.fuer_planung(projekt),
+        },
+        status=201,
     )
 
 
@@ -787,7 +795,7 @@ def auftrag_lesen(request: HttpRequest, auftrag_id: int) -> JsonResponse:
 def _revision(daten: dict) -> int:
     try:
         return int(daten.get("revision", ""))
-    except (TypeError, ValueError) as fehler:
+    except (TypeError, ValueError, OverflowError) as fehler:  # 1e999 liest JSON als unendlich
         raise dienst.DienstFehler("revision fehlt oder ist keine Zahl.") from fehler
 
 
@@ -849,7 +857,9 @@ def uebernehmen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonRespo
     handbuch.uebernommen(auftrag, stand)
     antwort = _auftrag_json(auftrag, mit_details=True)
     antwort["handbuch"] = stand
-    return JsonResponse({"ok": True, "auftrag": antwort})
+    return JsonResponse(
+        {"ok": True, "auftrag": antwort, "tests": tests_liste.fuer_auftrag(auftrag)}
+    )
 
 
 @csrf_exempt
@@ -956,7 +966,12 @@ def ergebnis(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonResponse
         fremde_befunde=daten.get("fremde_befunde"),
     )
     return JsonResponse(
-        {"ok": True, "auftrag": _auftrag_json(auftrag), "ergebnis": _ergebnis_json(e)}
+        {
+            "ok": True,
+            "auftrag": _auftrag_json(auftrag),
+            "ergebnis": _ergebnis_json(e),
+            "tests": tests_liste.fuer_ergebnis(request.akteur, auftrag, e),
+        }
     )
 
 
@@ -1219,6 +1234,161 @@ def meilenstein_aendern(request: HttpRequest, daten: dict) -> JsonResponse:
     m = akte.meilenstein_bearbeiten(request.akteur, m, erwartete_revision=revision, **felder)
     return JsonResponse(
         {"ok": True, "meilenstein": _meilenstein_json(akte.meilenstein_gezaehlt(m))}
+    )
+
+
+# --- Testliste je Projekt (KIPM-53); die Regeln stehen in tests_liste ---------------------------
+
+LAEUFE_IN_DER_ANTWORT = 5
+_TEST_ANGABEN = ("name", "beschreibung", "ausfuehrung", "art", "module", "arbeitsorte")
+_TEST_ANGABEN += ("pfadmuster",)
+
+
+def _lauf_json(lauf, *, mit_ausgabe: bool = False) -> dict:
+    daten = {
+        "lauf": lauf.pk,
+        "begonnen": _zeit(lauf.begonnen_am),
+        "beendet": _zeit(lauf.beendet_am),
+        "ausgang": lauf.ausgang,
+        "stand": lauf.stand,
+        "befehl": lauf.befehl,
+        "gemeldet_von": lauf.gemeldet_von,
+    }
+    return daten | ({"ausgabe": lauf.ausgabe} if mit_ausgabe else {})
+
+
+def _test_json(test) -> dict:
+    """Die Angaben aus dem Dienst; ``zustand`` ist der für die Anzeige (ein Lauf, der zu lange
+    ohne Ergebnis blieb, gilt als fällig), dazu der letzte Lauf."""
+    lauf = tests_liste.letzter_lauf(test)
+    return tests_liste.als_daten(test) | {
+        "zustand": tests_liste.zustand_jetzt(test),
+        "letzter_lauf": _lauf_json(lauf) if lauf else None,
+    }
+
+
+def _test_angaben(daten: dict) -> dict:
+    """Nur Genanntes geht an den Dienst, der es prüft; ``art`` als Text, weil er sie nachschlägt."""
+    angaben = {feld: daten[feld] for feld in _TEST_ANGABEN if daten.get(feld) is not None}
+    if "art" in angaben:
+        angaben["art"] = str(angaben["art"])
+    return angaben
+
+
+def _laufnummer(wert) -> int | None:
+    """Eine positive ganze Zahl, auch als Ziffernfolge; nie wahr/falsch und nie eine Kommazahl,
+    die auf einen anderen Lauf gerundet würde. Fehlt sie, sagt es der Dienst."""
+    if wert is None:
+        return None
+    ziffern = wert.strip() if isinstance(wert, str) else ""
+    if ziffern.isascii() and ziffern.isdecimal() and len(ziffern) <= 19:  # 2**63 hat 19 Stellen
+        wert = int(ziffern)
+    if type(wert) is not int or not 1 <= wert <= 2**63 - 1:
+        raise dienst.DienstFehler(
+            "lauf muss eine positive ganze Zahl sein: die Nummer aus kipm_test_beginnen."
+        )
+    return wert
+
+
+@csrf_exempt
+@require_GET
+@bindung_erforderlich
+@_behandeln
+def testliste_lesen(request: HttpRequest) -> JsonResponse:
+    """Alle Tests des Projekts; mit ``?test=T-3`` dieser eine mit seinen letzten Läufen."""
+    projekt = _akte_projekt(request)
+    kennung = request.GET.get("test", "").strip()
+    if not kennung:
+        liste = tests_liste.liste(request.akteur, projekt)
+        return JsonResponse({"ok": True, "tests": [_test_json(t) for t in liste]})
+    test = tests_liste.holen(request.akteur, projekt, kennung)
+    laeufe = test.laeufe.order_by("-id")[:LAEUFE_IN_DER_ANTWORT]
+    return JsonResponse(
+        {
+            "ok": True,
+            "test": _test_json(test)
+            | {"laeufe": [_lauf_json(lauf, mit_ausgabe=True) for lauf in laeufe]},
+        }
+    )
+
+
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_fred_bestaetigt
+@_mit_wiederholungsschutz
+@_behandeln
+def testliste_anlegen(request: HttpRequest, daten: dict) -> JsonResponse:
+    angaben = {"name": "", "ausfuehrung": ""} | _test_angaben(daten)
+    test = tests_liste.anlegen(request.akteur, _akte_projekt(request), **angaben)
+    return JsonResponse({"ok": True, "test": _test_json(test)}, status=201)
+
+
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_fred_bestaetigt
+@_mit_wiederholungsschutz
+@_behandeln
+def testliste_aendern(request: HttpRequest, daten: dict) -> JsonResponse:
+    """Nur Genanntes ändert sich; ``nicht_mehr_gebraucht`` mit ``grund`` setzt den Test außer
+    Betrieb und ist ein eigener Aufruf: ein Aufruf, eine Änderung, alles oder nichts."""
+    test = tests_liste.holen(request.akteur, _akte_projekt(request), daten.get("test"))
+    if "revision" not in daten:
+        raise dienst.DienstFehler("revision (aktuelle Revision aus kipm_tests) ist erforderlich.")
+    revision, angaben = _revision(daten), _test_angaben(daten)
+    if _ja(daten.get("nicht_mehr_gebraucht")):
+        if angaben:
+            raise dienst.DienstFehler(
+                "Außer Betrieb setzen geht nur ohne weitere Angaben: erst ändern, dann mit "
+                "nicht_mehr_gebraucht und grund erneut aufrufen."
+            )
+        test = tests_liste.nicht_mehr_gebraucht(
+            request.akteur, test, erwartete_revision=revision, grund=daten.get("grund")
+        )
+    else:
+        test = tests_liste.aendern(request.akteur, test, erwartete_revision=revision, **angaben)
+    return JsonResponse({"ok": True, "test": _test_json(test)})
+
+
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_mit_wiederholungsschutz
+@_behandeln
+def testlauf_beginnen(request: HttpRequest, daten: dict) -> JsonResponse:
+    """Ohne ``fred_sagte``, wie die Arbeit an einem Auftrag. Die Antwort nennt ``lauf``."""
+    test = tests_liste.holen(request.akteur, _akte_projekt(request), daten.get("test"))
+    lauf = tests_liste.lauf_beginnen(request.akteur, test)
+    test.refresh_from_db()
+    return JsonResponse({"ok": True, "lauf": lauf.pk, "test": _test_json(test)}, status=201)
+
+
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_mit_wiederholungsschutz
+@_behandeln
+def testlauf_ergebnis(request: HttpRequest, daten: dict) -> JsonResponse:
+    """Ohne ``fred_sagte``. Ob Befehl, Stand und Ausgang stimmen, prüft KI-PM nicht."""
+    test = tests_liste.holen(request.akteur, _akte_projekt(request), daten.get("test"))
+    lauf = tests_liste.lauf_ergebnis(
+        request.akteur,
+        test,
+        lauf=_laufnummer(daten.get("lauf")),
+        ausgang=daten.get("ausgang"),
+        befehl=daten.get("befehl"),
+        stand=daten.get("stand"),
+        ausgabe=daten.get("ausgabe"),
+    )
+    test.refresh_from_db()
+    return JsonResponse(
+        {
+            "ok": True,
+            "lauf": lauf.pk,
+            "test": _test_json(test),
+            "hinweis": tests_liste.hinweis_nach_lauf(test, lauf),
+        }
     )
 
 
@@ -1553,7 +1723,13 @@ def planen(request: HttpRequest, daten: dict, auftrag_id: int) -> JsonResponse:
             # Die leere Liste zusammen mit der Freigabe heißt „bewusst ohne Kapitel“.
             dienst.auftrag_freigeben(request.akteur, auftrag, ohne_kapitel=kapitel == [])
     auftrag.refresh_from_db()
-    return JsonResponse({"ok": True, "auftrag": _auftrag_json(auftrag, mit_details=True)})
+    return JsonResponse(
+        {
+            "ok": True,
+            "auftrag": _auftrag_json(auftrag, mit_details=True),
+            "tests": tests_liste.fuer_planung(auftrag.projekt),
+        }
+    )
 
 
 @csrf_exempt

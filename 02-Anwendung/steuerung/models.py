@@ -2152,3 +2152,110 @@ class Pflegeregeln(models.Model):
 
     def __str__(self) -> str:
         return f"Pflegeregeln Fassung {self.fassung}"
+
+
+# --- Testliste je Projekt (KIPM-50) -------------------------------------------------------------
+
+
+class Test(models.Model):
+    """Test über eine Nahtstelle des Projekts: eine Stelle, an der getrennt geprüfte Teile
+    zusammenarbeiten. Nummer ``T-<n>`` je Projekt. „Gehört zu“ sind ``module``, ``arbeitsorte``
+    und ``pfadmuster``; alle drei leer heißt ganzes Projekt. Ein Test wird nie gelöscht, sondern
+    mit ``grund`` auf „nicht mehr gebraucht“ gesetzt. Regeln nur in ``steuerung/tests_liste.py``."""
+
+    __test__ = False  # sonst hält pytest die Klasse in Testdateien für eine Testklasse
+
+    AUTOMATISCH, VON_HAND = "automatisch", "hand"
+    ARTEN = [(AUTOMATISCH, "automatisch"), (VON_HAND, "von Hand")]
+    NEU, FAELLIG, LAEUFT, BESTANDEN, FEHLGESCHLAGEN, NICHT_MEHR_GEBRAUCHT = (
+        "neu",
+        "faellig",
+        "laeuft",
+        "bestanden",
+        "fehlgeschlagen",
+        "nicht_mehr_gebraucht",
+    )
+    ZUSTAENDE = [
+        (NEU, "neu"),
+        (FAELLIG, "fällig"),
+        (LAEUFT, "läuft"),
+        (BESTANDEN, "bestanden"),
+        (FEHLGESCHLAGEN, "fehlgeschlagen"),
+        (NICHT_MEHR_GEBRAUCHT, "nicht mehr gebraucht"),
+    ]
+
+    projekt = models.ForeignKey(Projekt, on_delete=models.PROTECT, related_name="tests")
+    nummer = models.PositiveIntegerField()
+    name = models.CharField("Name", max_length=160)
+    beschreibung = models.TextField("Beschreibung", blank=True)
+    module = models.ManyToManyField(Modul, blank=True, related_name="tests")
+    arbeitsorte = models.ManyToManyField(Arbeitsort, blank=True, related_name="tests")
+    pfadmuster = models.JSONField("Pfadmuster", default=list, blank=True)
+    # Befehl, oder bei einem Test von Hand die Schritte.
+    ausfuehrung = models.TextField("Ausführung")
+    art = models.CharField("Art", max_length=12, choices=ARTEN, default=AUTOMATISCH)
+    zustand = models.CharField("Zustand", max_length=24, choices=ZUSTAENDE, default=NEU)
+    # Warum der Test nicht mehr gebraucht wird.
+    grund = models.TextField("Grund", blank=True)
+    # Seit wann und wodurch der Test fällig ist (setzt Schritt 2, KIPM-51).
+    faellig_seit = models.DateTimeField(null=True, blank=True)
+    faellig_grund = models.CharField(max_length=200, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    angelegt_am = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["nummer"]
+        constraints = [
+            models.UniqueConstraint(fields=["projekt", "nummer"], name="test_je_projekt"),
+        ]
+        verbose_name = "Test"
+        verbose_name_plural = "Tests"
+
+    def __str__(self) -> str:
+        return f"{self.kennung} {self.name}"
+
+    @property
+    def kennung(self) -> str:
+        return f"T-{self.nummer}"
+
+
+class Testlauf(models.Model):
+    """Ein gemeldeter Lauf eines Tests: Zeitpunkt, Stand (Commit), Befehl, Ausgang und wer
+    gemeldet hat. Nur anhängend. KI-PM führt keinen Test selbst aus; die Angaben stammen vom
+    Meldenden (Schritt 3, KIPM-52)."""
+
+    __test__ = False  # sonst hält pytest die Klasse in Testdateien für eine Testklasse
+
+    LAEUFT, BESTANDEN, FEHLGESCHLAGEN = "laeuft", "bestanden", "fehlgeschlagen"
+    AUSGAENGE = [
+        (LAEUFT, "läuft"),
+        (BESTANDEN, "bestanden"),
+        (FEHLGESCHLAGEN, "fehlgeschlagen"),
+    ]
+
+    test = models.ForeignKey(Test, on_delete=models.PROTECT, related_name="laeufe")
+    begonnen_am = models.DateTimeField(auto_now_add=True)
+    beendet_am = models.DateTimeField(null=True, blank=True)
+    stand = models.CharField("Stand (Commit)", max_length=80, blank=True)
+    befehl = models.TextField("Befehl", blank=True)
+    ausgang = models.CharField("Ausgang", max_length=16, choices=AUSGAENGE, default=LAEUFT)
+    ausgabe = models.TextField("Ausgabe (Auszug)", blank=True)
+    gemeldet_von = models.CharField("Gemeldet von", max_length=120)
+    benutzer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="testlaeufe",
+    )
+    bindung = models.ForeignKey(
+        ChatBindung, null=True, blank=True, on_delete=models.PROTECT, related_name="testlaeufe"
+    )
+
+    class Meta:
+        ordering = ["-begonnen_am", "-id"]
+        verbose_name = "Testlauf"
+        verbose_name_plural = "Testläufe"
+
+    def __str__(self) -> str:
+        return f"{self.test.kennung} {self.get_ausgang_display()} ({self.gemeldet_von})"

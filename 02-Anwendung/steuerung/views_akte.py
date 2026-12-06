@@ -21,6 +21,7 @@ from . import (
     dienst,
     handbuch,
     stufenregeln,
+    tests_liste,
     wissensgraph,
 )
 from .forms import (
@@ -81,8 +82,8 @@ def _ausfuehren(request: HttpRequest, erfolg: str, fn, *args, **kwargs):
 
 @login_required
 def ueberblick(request: HttpRequest, kennung: str) -> HttpResponse:
-    """Von oben: Wartet auf dich · Als Nächstes · Versionszeile · Meilensteine · zuletzt erledigt ·
-    Beschreibung."""
+    """Von oben: Wartet auf dich · Als Nächstes · Versionszeile · Tests · Meilensteine · zuletzt
+    erledigt · Beschreibung. Den Kasten „Tests“ füllt allein ``tests_liste.fuer_ueberblick``."""
     projekt = _projekt(kennung)
     abgleich.versionen_auffrischen([projekt])
     return render(
@@ -94,6 +95,7 @@ def ueberblick(request: HttpRequest, kennung: str) -> HttpResponse:
             wartet=wartet_eintraege(projekt),
             als_naechstes=dienst.weiter_reihenfolge(projekt)[:5],
             version=abgleich.version_anzeige(projekt),
+            tests=tests_liste.fuer_ueberblick(_akteur(request), projekt),
             meilensteine=_meilensteine_mit_form(projekt),
             meilenstein_form=MeilensteinForm(prefix="m"),
             erledigt=projekt.auftraege.filter(zustand=Auftrag.ERLEDIGT)
@@ -102,6 +104,31 @@ def ueberblick(request: HttpRequest, kennung: str) -> HttpResponse:
             offen=projekt.auftraege.exclude(zustand__in=Auftrag.ENDZUSTAENDE).count(),
         ),
     )
+
+
+@login_required
+@require_POST
+def test_von_hand(request: HttpRequest, kennung: str, nummer: int) -> HttpResponse:
+    """„bestanden“ oder „nicht bestanden“ bei einem fälligen Test von Hand. Ob das geht, prüft
+    allein ``tests_liste.von_hand_melden``; die Meldung nennt den Lauf mit seiner Nummer."""
+    projekt = _projekt(kennung)
+    akteur = _akteur(request)
+    test = _gefunden(tests_liste.holen, akteur, projekt, nummer)
+    lauf = _ausfuehren(
+        request,
+        "",
+        tests_liste.von_hand_melden,
+        akteur,
+        test,
+        ausgang=request.POST.get("ausgang", ""),
+        gelesen=request.POST.get("stand", ""),
+    )
+    if lauf:
+        messages.success(
+            request,
+            f"{test.kennung}: Lauf {lauf.pk} ist als {lauf.get_ausgang_display()} gemeldet.",
+        )
+    return redirect(reverse("projekt_detail", kwargs={"kennung": kennung}) + "#tests")
 
 
 @login_required

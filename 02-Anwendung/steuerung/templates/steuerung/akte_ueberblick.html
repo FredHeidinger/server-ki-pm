@@ -15,7 +15,7 @@
   {% if wartet %}
   {% include "steuerung/wartet_liste.html" %}
   {% else %}
-  <p class="gedaempft">Nichts. Fälliges, offene Entscheidungen und Fragen, blockierte und verstummte Aufträge und Entwürfe zum Freigeben erscheinen hier.</p>
+  <p class="gedaempft">Nichts. Fälliges, offene Entscheidungen und Fragen, blockierte und verstummte Aufträge, Entwürfe zum Freigeben, fehlgeschlagene Tests und fällige Tests von Hand erscheinen hier.</p>
   {% endif %}
 </section>
 
@@ -49,6 +49,8 @@
   {% elif not version.repository %}<p class="gedaempft klein">Für dieses Projekt ist noch kein Repository gewählt. <a href="{% url 'projekt_einstellungen' kennung=projekt.kennung %}#github">Repository wählen</a></p>
   {% elif version.gelesen_am %}<p class="gedaempft klein">Aus {{ version.repository }}, gelesen {{ version.gelesen_am|date:"d.m. H:i" }}.</p>{% endif %}
 </section>
+
+{% include "steuerung/_tests_kasten.html" %}
 
 <section class="box" id="meilensteine" aria-labelledby="h-meilensteine">
   <h2 id="h-meilensteine">Meilensteine</h2>
