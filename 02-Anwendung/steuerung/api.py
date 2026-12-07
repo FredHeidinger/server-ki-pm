@@ -115,11 +115,11 @@ SITZUNGSSTART_OFFEN = 50
 
 def _sitzungsziel(
     request: HttpRequest, bindung: ChatBindung
-) -> tuple[Projekt | None, Modul | None]:
-    """Projekt und Modul der Sitzung. Wie ``bindung_erforderlich``, aber ohne Ordneranfrage: Ein
-    unbekannter Ordner ist kein Vorgang, sondern der Normalfall eines Hooks in einem nicht
-    eingetragenen Ordner. Das Modul kommt vom Arbeitsort des Ordners; ein archiviertes filtert
-    nicht."""
+) -> tuple[Projekt | None, Modul | None, Arbeitsort | None]:
+    """Projekt, Modul und Arbeitsort der Sitzung. Wie ``bindung_erforderlich``, aber ohne
+    Ordneranfrage: Ein unbekannter Ordner ist kein Vorgang, sondern der Normalfall eines Hooks in
+    einem nicht eingetragenen Ordner. Modul und Arbeitsort kommen vom Ordner, wenn er zum Projekt
+    gehört; ein archiviertes Modul filtert nicht."""
     im_ordner, ort = dienst.projekt_fuer_ordner(request.headers.get("X-KIPM-Ordner", "").strip())
     kennung = request.headers.get("X-KIPM-Projekt", "").strip()
     if bindung.art != bindung.ART_PC:
@@ -128,8 +128,9 @@ def _sitzungsziel(
         projekt = Projekt.objects.filter(kennung=kennung, aktiv=True).first()
     else:
         projekt = im_ordner
-    modul = ort.modul if ort is not None and im_ordner == projekt else None
-    return projekt, modul if modul is not None and modul.aktiv else None
+    ort = ort if ort is not None and im_ordner == projekt else None
+    modul = ort.modul if ort is not None else None
+    return projekt, modul if modul is not None and modul.aktiv else None, ort
 
 
 def _sitzungseintrag(a: Auftrag, uebernehmbar: set[int]) -> dict:
@@ -213,7 +214,7 @@ def sitzungsstart(request: HttpRequest) -> JsonResponse:
         return _fehler(403, dienst.WERKBANK_ABWEISUNG)
     if bindung is None:
         return _fehler(401, "Zugangsschlüssel fehlt, ist ungültig, abgelaufen oder widerrufen.")
-    projekt, modul = _sitzungsziel(request, bindung)
+    projekt, modul, ort = _sitzungsziel(request, bindung)
     antwort = {
         "ok": True,
         "vertrag": SITZUNGSSTART_VERTRAG,
@@ -243,7 +244,8 @@ def sitzungsstart(request: HttpRequest) -> JsonResponse:
             "ausgeblendet": len(dienst.offene_eintraege(projekt)) - len(offen) if modul else 0,
             "wartet": [_wartet_eintrag(x) for x in akte.wartet_liste(projekt, modul)],
             "handbuch": handbuch.fuer_sitzung(projekt, bindung),
-            "tests": tests_liste.fuer_sitzungsstart(projekt, modul),
+            "tests": tests_liste.fuer_sitzungsstart(projekt, modul)
+            | {"bestanden": tests_liste.bestanden_fuer_sitzungsstart(projekt, ort)},
         }
     )
     return JsonResponse(antwort)

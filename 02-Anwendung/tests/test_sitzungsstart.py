@@ -44,7 +44,7 @@ EINTRAGSFELDER = {
     "blockade",
 }
 WARTETFELDER = {"art", "nummer", "titel", "text", "faellig"}
-TESTSFELDER = {"vorhanden", "hinweis", "liste", "weitere", "ausgeblendet"}
+TESTSFELDER = {"vorhanden", "hinweis", "liste", "weitere", "ausgeblendet", "bestanden"}  # KIPM-66
 TESTEINTRAG = {
     "kennung",
     "name",
@@ -464,7 +464,15 @@ def test_tests_nennt_faellige_und_fehlgeschlagene(akteur, projekt, bindung):
 def test_tests_ohne_anstehendes_hat_keinen_hinweis(akteur, projekt, bindung):
     _test(akteur, projekt, "Bestanden", Test.BESTANDEN)
     d = _start(bindung.klartext).json()["tests"]
-    assert d == {"vorhanden": 1, "hinweis": "", "liste": [], "weitere": 0, "ausgeblendet": 0}
+    # Bestanden ohne Lauf hat keinen Stand: Er steht auch nicht unter „bestanden“ (KIPM-66).
+    assert d == {
+        "vorhanden": 1,
+        "hinweis": "",
+        "liste": [],
+        "weitere": 0,
+        "ausgeblendet": 0,
+        "bestanden": [],
+    }
 
 
 def test_tests_ohne_projekt_ist_null(akteur, projekt, pc_zugang):

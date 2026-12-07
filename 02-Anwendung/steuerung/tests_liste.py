@@ -34,6 +34,9 @@ einem Testlauf (``hinweis_nach_lauf``). Alle sechs lesen nur.
 auf „bestanden“ für einen Stand, den es im Ordner nicht mehr gibt. Wer so ändert oder es bemerkt,
 meldet Dateien und Stand (``aenderung_melden``); die Antwort nennt die fälligen Tests
 (``fuer_aenderung``, liest nur). KI-PM sieht den Ordner weiterhin nicht.
+Damit eine Änderung von Hand trotzdem auffällt, nennt der Sitzungsstart die bestandenen Tests mit
+dem Stand ihres letzten Laufs (``bestanden_fuer_sitzungsstart``, KIPM-66, liest nur); der Start-Hook
+``kipm_start.py`` vergleicht ihn mit den Commits im Ordner und fordert zur Meldung auf.
 
 Überblick (KIPM-55): Was Fred im Kasten „Tests“ sieht, stellt ``fuer_ueberblick`` zusammen, mit
 dem Zustand aus ``zustand_jetzt`` und jedem Lauf samt Nummer. Zu tun hat er nur bei einem fälligen
@@ -899,6 +902,37 @@ def fuer_sitzungsstart(projekt: Projekt, modul: Modul | None = None) -> dict:
         len(tests), _STEHT_AN if sichtbar else "", sichtbar, mit_ausfuehrung=True
     )
     return erinnerung | {"ausgeblendet": len(steht_an) - len(sichtbar)}
+
+
+BESTANDEN_HOECHSTENS = 50
+
+
+def bestanden_fuer_sitzungsstart(projekt: Projekt, ort: Arbeitsort | None) -> list[dict]:
+    """Für den Start-Hook (KIPM-66): die bestandenen Tests mit Kennung, Stand und Pfadmustern, nach
+    Nummer, höchstens ``BESTANDEN_HOECHSTENS``. Bestanden heißt: ``zustand_jetzt`` ist bestanden und
+    der letzte Lauf endete bestanden. Nur Tests ohne Arbeitsort und, ist der Arbeitsort der Sitzung
+    bekannt, die mit diesem; ein Modul filtert nicht, denn eine Änderung im Ordner kann jeden Test
+    des Ordners berühren. Speichert nichts."""
+    eintraege = []
+    for test in _in_betrieb(projekt):
+        if zustand_jetzt(test) != Test.BESTANDEN:
+            continue
+        orte = {o.pk for o in test.arbeitsorte.all()}
+        if orte and (ort is None or ort.pk not in orte):
+            continue
+        lauf = letzter_lauf(test)
+        if lauf is None or lauf.ausgang != Testlauf.BESTANDEN or not lauf.stand.strip():
+            continue
+        eintraege.append(
+            {
+                "kennung": test.kennung,
+                "stand": _bereinigt(lauf.stand),
+                "pfadmuster": [_bereinigt(str(m)) for m in test.pfadmuster],
+            }
+        )
+        if len(eintraege) == BESTANDEN_HOECHSTENS:
+            break
+    return eintraege
 
 
 def fuer_auftragsliste(projekt: Projekt) -> dict:
