@@ -352,6 +352,7 @@ urlpatterns = [
     path("api/tests/aendern/", api.testliste_aendern, name="api_test_aendern"),
     path("api/tests/beginnen/", api.testlauf_beginnen, name="api_test_beginnen"),
     path("api/tests/ergebnis/", api.testlauf_ergebnis, name="api_test_ergebnis"),
+    path("api/tests/aenderung/", api.testaenderung_melden, name="api_test_aenderung"),
     path("api/entscheidungen/", api.entscheidungen, name="api_entscheidungen"),
     path(
         "api/entscheidungen/eintragen/",

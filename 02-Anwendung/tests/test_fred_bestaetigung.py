@@ -52,6 +52,8 @@ ARBEIT = {
     # Testläufe melden gilt wie die Arbeit am Auftrag (tests/test_testliste_schnittstelle.py).
     "kipm_test_beginnen",
     "kipm_test_ergebnis",
+    # Eine Änderung ohne Auftrag melden ebenso (tests/test_testliste_aenderung.py).
+    "kipm_test_aenderung",
 }
 # Legt nichts fest; erst Freds Antwort macht daraus eine Entscheidung (tests/test_offene_entscheidungen.py).
 # Ein Aktionsvorschlag wirkt erst mit Freds Bestätigung in der Oberfläche (tests/test_auftragsaktionen.py).
@@ -328,6 +330,7 @@ def test_jede_aendernde_route_ist_eingeordnet():
         "w1_auftrag_aktion",
         "testlauf_beginnen",
         "testlauf_ergebnis",
+        "testaenderung_melden",
     }
     assert getattr(routen["w1_auftrag_anlegen"], "w1_delegiert", False)
     assert getattr(routen["w1_auftrag_aktion"], "w1_delegiert", False)

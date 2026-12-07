@@ -7,7 +7,8 @@ selben Commit, Verweise nur ins eigene Projekt. Ein Test wird nie gelöscht.
 
 Fällig (KIPM-51) wird ein Test durch eine Änderung, nie durch eine Anzahl oder Zeit: neu
 angelegt, Ausführung oder „gehört zu“ geändert, ein passender Auftrag erledigt
-(``faellig_setzen`` aus ``dienst.ergebnis_einreichen``), ein Meilenstein vollständig erledigt.
+(``faellig_setzen`` aus ``dienst.ergebnis_einreichen``), ein Meilenstein vollständig erledigt,
+eine gemeldete Änderung ohne Auftrag (``aenderung_melden``, KIPM-65).
 „Fällig“ ist ein Zustand, keine Warteschlange: ein schon fälliger Test bleibt unverändert fällig
 seit der ersten Änderung. Fällig werden ändert die ``revision`` nicht (keine Planänderung).
 
@@ -28,6 +29,11 @@ den Antworten mit, die sie ohnehin liest: beim Sitzungsstart (``fuer_sitzungssta
 Auftragsliste eines Projekts (``fuer_auftragsliste``, KIPM-63), beim Anlegen und Planen
 (``fuer_planung``), beim Übernehmen (``fuer_auftrag``), beim Ergebnis (``fuer_ergebnis``) und nach
 einem Testlauf (``hinweis_nach_lauf``). Alle sechs lesen nur.
+
+Änderung ohne Auftrag (KIPM-65): Ein Commit ohne Auftrag ändert in KI-PM nichts, ein Test bliebe
+auf „bestanden“ für einen Stand, den es im Ordner nicht mehr gibt. Wer so ändert oder es bemerkt,
+meldet Dateien und Stand (``aenderung_melden``); die Antwort nennt die fälligen Tests
+(``fuer_aenderung``, liest nur). KI-PM sieht den Ordner weiterhin nicht.
 
 Überblick (KIPM-55): Was Fred im Kasten „Tests“ sieht, stellt ``fuer_ueberblick`` zusammen, mit
 dem Zustand aus ``zustand_jetzt`` und jedem Lauf samt Nummer. Zu tun hat er nur bei einem fälligen
@@ -268,17 +274,21 @@ def muster_passt(muster: str, pfad: str) -> bool:
     return klein.startswith(ordner) or (ende_zaehlt and ordner in klein)
 
 
-def _geaenderte_dateien(ergebnis: Ergebnis) -> list[str]:
+def _pfade(zeilen: Iterable[str]) -> list[str]:
     """Aus „pfad@commit“; mehrere Einträge in einer Zeile sind mit Komma oder Strichpunkt
     getrennt. Ein ``@`` mitten im Pfad (``@types/…``) gehört zum Pfad."""
     pfade = []
-    for zeile in ergebnis.dateiliste:
+    for zeile in zeilen:
         for eintrag in re.split(r"[,;]", zeile):
             pfad, at, rest = eintrag.strip().rpartition("@")
             pfad = pfad if at and "/" not in rest and "\\" not in rest else eintrag
             if pfad.strip():
                 pfade.append(pfad.strip())
     return pfade
+
+
+def _geaenderte_dateien(ergebnis: Ergebnis) -> list[str]:
+    return _pfade(ergebnis.dateiliste)
 
 
 def _modul_mit_eltern(modul: Modul | None) -> set[int]:
@@ -360,6 +370,12 @@ def faellig_setzen(akteur: Akteur, auftrag: Auftrag, ergebnis: Ergebnis) -> list
     """
     projekt = auftrag.projekt
     tests, grund = _beruehrt(akteur, auftrag, ergebnis, _in_betrieb(projekt))
+    return _faellig_speichern(akteur, projekt, tests, grund)
+
+
+def _faellig_speichern(akteur: Akteur, projekt: Projekt, tests: list[Test], grund: str) -> list:
+    """Setzt die Tests fällig, je Test eine ``Objektversion`` und ein Ereignis; in der Transaktion
+    des Aufrufers. Zurück kommen die Tests, die dadurch neu fällig wurden."""
     gesetzt = []
     for test in tests:
         if not _faellig_merken(test, grund):
@@ -378,6 +394,77 @@ def faellig_setzen(akteur: Akteur, auftrag: Auftrag, ergebnis: Ergebnis) -> list
         )
         gesetzt.append(test)
     return gesetzt
+
+
+# --- Änderung ohne Auftrag (KIPM-65) --------------------------------------------------------------
+
+HOECHSTENS_DATEIEN = 500
+_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+
+
+def _gleicher_stand(a: str, b: str) -> bool:
+    """Derselbe Commit, auch einmal kurz und einmal lang geschrieben. Alles andere (etwa „abc1234
+    mit ungesicherten Änderungen“) ist nur bei gleichem Wortlaut derselbe Stand."""
+    a, b = a.strip().casefold(), b.strip().casefold()
+    if a == b:
+        return bool(a)
+    kurz, lang = sorted((a, b), key=len)
+    return bool(_COMMIT.fullmatch(kurz) and _COMMIT.fullmatch(lang) and lang.startswith(kurz))
+
+
+def _aenderung_angaben(dateien, stand) -> tuple[list[str], str]:
+    pfade = _pfade(str(d) for d in _als_liste(dateien, "Dateien"))
+    if not pfade:
+        raise DienstFehler("Die Dateien fehlen: Welche Dateien wurden geändert?")
+    if len(pfade) > HOECHSTENS_DATEIEN:
+        raise DienstFehler(
+            f"Zu viele Dateien (höchstens {HOECHSTENS_DATEIEN}); melde die Änderung in "
+            "mehreren Teilen."
+        )
+    stand = _bereinigt(str(stand or "")).strip()
+    if not stand:
+        raise DienstFehler("Der Stand fehlt: Auf welchem Commit liegt die Änderung?")
+    if len(stand) > Testlauf._meta.get_field("stand").max_length:
+        raise DienstFehler("Der Stand ist zu lang (höchstens 80 Zeichen); gemeint ist der Commit.")
+    return pfade, stand
+
+
+def _auf_stand_gelaufen(test: Test, stand: str) -> bool:
+    """Der letzte Lauf hat ein Ergebnis und lief schon auf dem gemeldeten Stand."""
+    lauf = letzter_lauf(test)
+    return (
+        lauf is not None and lauf.ausgang != Testlauf.LAEUFT and _gleicher_stand(lauf.stand, stand)
+    )
+
+
+def _von_aenderung_beruehrt(tests: list[Test], dateien: list[str], stand: str) -> list[Test]:
+    """Welche Tests eine gemeldete Änderung berührt. Den Teil (Modul, Arbeitsort) einer Änderung
+    ohne Auftrag kennt KI-PM nicht, also entscheiden allein die Pfadmuster; ein Test ohne
+    Pfadmuster gilt als berührt (im Zweifel lieber fällig). Nur Dokumente berühren nichts, und
+    ein Test, der auf diesem Stand schon gelaufen ist, behält sein Ergebnis."""
+    if all(d.casefold().endswith(DOKUMENTE) for d in dateien):
+        return []
+    return [
+        t
+        for t in tests
+        if (not t.pfadmuster or any(muster_passt(m, d) for m in t.pfadmuster for d in dateien))
+        and not _auf_stand_gelaufen(t, stand)
+    ]
+
+
+def aenderung_melden(akteur: Akteur, projekt: Projekt, *, dateien, stand) -> list[Test]:
+    """Code wurde ohne Auftrag geändert: die passenden Tests werden fällig.
+
+    Melden darf der Chat des Projekts oder der Owner, mit den geänderten Dateien und dem Stand
+    (Commit), auf dem die Änderung liegt; auch nachträglich und für fremde Änderungen. KI-PM sieht
+    den Ordner nicht und prüft die Angaben nicht. Welche Tests es trifft, steht in
+    ``_von_aenderung_beruehrt``. Zurück kommen die Tests, die dadurch neu fällig wurden.
+    """
+    _owner_oder_chat(akteur, projekt, "Änderungen melden")
+    pfade, stand = _aenderung_angaben(dateien, stand)
+    with transaction.atomic():
+        tests = _von_aenderung_beruehrt(_in_betrieb(projekt), pfade, stand)
+        return _faellig_speichern(akteur, projekt, tests, f"Änderung ohne Auftrag, Stand {stand}")
 
 
 # --- Ändern -----------------------------------------------------------------------------------
@@ -732,6 +819,11 @@ _JETZT = (
     "kipm_test_beginnen, die Ausführung, dann kipm_test_ergebnis mit lauf, befehl, stand und "
     "ausgang. Tests der Art hand führt Fred aus: sag ihm, welche anstehen."
 )
+_NACH_AENDERUNG = (
+    "Zu dieser Änderung sind Tests fällig. Führe sie jetzt auf dem gemeldeten Stand aus: "
+    "kipm_test_beginnen, die Ausführung, dann kipm_test_ergebnis mit lauf, befehl, stand und "
+    "ausgang. Tests der Art hand führt Fred aus: sag ihm, welche anstehen."
+)
 
 
 def _kurz(test: Test, *, mit_ausfuehrung: bool = False) -> dict:
@@ -847,6 +939,18 @@ def fuer_ergebnis(akteur: Akteur, auftrag: Auftrag, ergebnis: Ergebnis) -> dict:
         beruehrt, _ = _beruehrt(akteur, auftrag, ergebnis, tests)
         faellig = [t for t in beruehrt if zustand_jetzt(t) == Test.FAELLIG]
     return _erinnerung(len(tests), _JETZT if faellig else "", faellig, mit_ausfuehrung=True)
+
+
+def fuer_aenderung(projekt: Projekt, dateien, stand) -> dict:
+    """Nach einer gemeldeten Änderung ohne Auftrag (``aenderung_melden``): die fälligen Tests, die
+    sie berührt, mit Ausführung; auch ein Test, der schon vorher fällig war. Speichert nichts."""
+    tests = _in_betrieb(projekt)
+    pfade, stand = _aenderung_angaben(dateien, stand)
+    beruehrt = _von_aenderung_beruehrt(tests, pfade, stand)
+    faellig = [t for t in beruehrt if zustand_jetzt(t) == Test.FAELLIG]
+    return _erinnerung(
+        len(tests), _NACH_AENDERUNG if faellig else "", faellig, mit_ausfuehrung=True
+    )
 
 
 def hinweis_nach_lauf(test: Test, lauf: Testlauf) -> str | None:

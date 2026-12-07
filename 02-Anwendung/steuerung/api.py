@@ -1395,6 +1395,26 @@ def testlauf_ergebnis(request: HttpRequest, daten: dict) -> JsonResponse:
     )
 
 
+@csrf_exempt
+@require_POST
+@bindung_erforderlich
+@_mit_wiederholungsschutz
+@_behandeln
+def testaenderung_melden(request: HttpRequest, daten: dict) -> JsonResponse:
+    """Ohne ``fred_sagte``, wie ein Testlauf: Code wurde ohne Auftrag geändert. Ob Dateien und
+    Stand stimmen, prüft KI-PM nicht. Die Antwort nennt die fälligen Tests mit Ausführung."""
+    projekt = _akte_projekt(request)
+    dateien, stand = daten.get("dateien"), daten.get("stand")
+    gesetzt = tests_liste.aenderung_melden(request.akteur, projekt, dateien=dateien, stand=stand)
+    return JsonResponse(
+        {
+            "ok": True,
+            "faellig_geworden": [t.kennung for t in gesetzt],
+            "tests": tests_liste.fuer_aenderung(projekt, dateien, stand),
+        }
+    )
+
+
 # --- Assistent (PC-Zugang): Projekte anlegen, Aufträge planen, Rückfragen beantworten --------
 
 

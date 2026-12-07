@@ -146,6 +146,8 @@ def test_mcp_kennt_nur_die_schlanken_werkzeuge():
         "kipm_test_aendern",
         "kipm_test_beginnen",
         "kipm_test_ergebnis",
+        # KIPM-65: Änderung ohne Auftrag melden.
+        "kipm_test_aenderung",
     }
     for wort in ("kipm_stand_melden", "Funktionen", "Nachweise", "Installationen meldest"):
         assert wort not in mcp.anweisungen()

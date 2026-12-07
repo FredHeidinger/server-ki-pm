@@ -1038,7 +1038,8 @@ WERKZEUGE = [
         "(neu, faellig, laeuft, bestanden, fehlgeschlagen, nicht_mehr_gebraucht), faellig_seit "
         "und faellig_grund, revision und letzter_lauf. faellig ohne faellig_seit heißt: Der "
         "letzte Lauf blieb ohne Ergebnis, ein neuer darf beginnen. Mit test nur dieser eine, "
-        "dazu seine letzten Läufe mit Ausgabe",
+        "dazu seine letzten Läufe mit Ausgabe. Passt der stand im letzter_lauf eines bestandenen "
+        "Tests nicht mehr zum Ordner, weil Code ohne Auftrag geändert wurde: kipm_test_aenderung",
         {"test": _TEST},
         [],
     ),
@@ -1092,6 +1093,25 @@ WERKZEUGE = [
             "ausgabe": _TEXT,
         },
         ["test", "lauf", "ausgang", "befehl", "stand"],
+    ),
+    (
+        "kipm_test_aenderung",
+        "Code wurde ohne Auftrag geändert (von dir, von Hand oder von einem anderen Programm): "
+        "die geänderten dateien und den stand (Commit mit der Änderung) melden, auch "
+        "nachträglich. Die passenden Tests werden fällig wie nach einem erledigten Auftrag: Es "
+        "entscheiden die Pfadmuster, ein Test ohne Pfadmuster gilt als berührt. Nur Dokumente "
+        "(.md, .txt) machen nichts fällig; ein Test, dessen letzter Lauf schon auf diesem Stand "
+        "lief, behält sein Ergebnis. KI-PM sieht den Ordner nicht und prüft die Angaben nicht. "
+        "Die Antwort nennt die fälligen Tests mit Ausführung",
+        {
+            "dateien": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": f"Pfade im Projekt, höchstens {tests_liste.HOECHSTENS_DATEIEN}",
+            },
+            "stand": {"type": "string", "description": "Commit, höchstens 80 Zeichen"},
+        },
+        ["dateien", "stand"],
     ),
 ]
 
@@ -1164,6 +1184,7 @@ _PFLEGEWERKZEUGE = {
         "api_test_ergebnis",
         ("test", "lauf", "ausgang", "befehl", "stand", "ausgabe"),
     ),
+    "kipm_test_aenderung": ("api_test_aenderung", ("dateien", "stand")),
 }
 
 
@@ -1297,6 +1318,8 @@ _ARBEIT_AM_AUFTRAG = frozenset(
         # Testläufe melden gilt wie die Arbeit an einem Auftrag (KIPM-53).
         "kipm_test_beginnen",
         "kipm_test_ergebnis",
+        # Eine Änderung ohne Auftrag melden ebenso (KIPM-65).
+        "kipm_test_aenderung",
     }
 )
 _FRAGE_AN_FRED = frozenset({"kipm_entscheidung_fragen", "kipm_aktion_vorschlagen"})
