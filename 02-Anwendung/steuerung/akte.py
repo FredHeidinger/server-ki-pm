@@ -851,17 +851,21 @@ _GEHEIM = [
         re.compile(r"(ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"),
         "[Token entfernt]",
     ),
-    (
-        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
-        "[privater Schlüssel entfernt]",
-    ),
 ]
+_PRIVATER_SCHLUESSEL = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S
+)
+_SCHLUESSELENDE = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 
 
 def _bereinigt(text: str) -> str:
     for muster, ersatz in _GEHEIM:
         text = muster.sub(ersatz, text)
-    return text
+    # Hinter dem letzten Ende ist keiner mehr vollständig. Dort zu suchen, kostet bei vielen Anfängen
+    # quadratisch viel Zeit.
+    grenze = max((ende.end() for ende in _SCHLUESSELENDE.finditer(text)), default=0)
+    ersetzt = _PRIVATER_SCHLUESSEL.sub("[privater Schlüssel entfernt]", text[:grenze])
+    return ersetzt + text[grenze:]
 
 
 def _daten(text: str, grenze: int | None = 1500) -> str:

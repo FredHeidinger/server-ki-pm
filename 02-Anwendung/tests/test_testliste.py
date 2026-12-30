@@ -383,6 +383,8 @@ def test_als_daten_nennt_alle_angaben(liste, akteur, projekt):
         "pfadmuster": ["src/**"],
         "ausfuehrung": "uv run pytest tests/test_durchgang.py",
         "art": "automatisch",
+        "ort": "",
+        "ort_grund": "",
         "zustand": "faellig",
         "grund": "",
         "faellig_seit": t.faellig_seit.isoformat(),

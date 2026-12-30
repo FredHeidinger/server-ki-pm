@@ -21,6 +21,7 @@ from . import (
     dienst,
     handbuch,
     stufenregeln,
+    testdienst,
     tests_liste,
     wissensgraph,
 )
@@ -96,6 +97,7 @@ def ueberblick(request: HttpRequest, kennung: str) -> HttpResponse:
             als_naechstes=dienst.weiter_reihenfolge(projekt)[:5],
             version=abgleich.version_anzeige(projekt),
             tests=tests_liste.fuer_ueberblick(_akteur(request), projekt),
+            testserver=testdienst.warnung(projekt),
             meilensteine=_meilensteine_mit_form(projekt),
             meilenstein_form=MeilensteinForm(prefix="m"),
             erledigt=projekt.auftraege.filter(zustand=Auftrag.ERLEDIGT)

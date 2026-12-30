@@ -31,6 +31,7 @@ from . import (
     pflegeregeln,
     regelpruefung,
     stufenregeln,
+    testdienst,
     tests_liste,
     uebernahmevorschau,
     werkbank,
@@ -1246,7 +1247,7 @@ def meilenstein_aendern(request: HttpRequest, daten: dict) -> JsonResponse:
 
 LAEUFE_IN_DER_ANTWORT = 5
 _TEST_ANGABEN = ("name", "beschreibung", "ausfuehrung", "art", "module", "arbeitsorte")
-_TEST_ANGABEN += ("pfadmuster",)
+_TEST_ANGABEN += ("pfadmuster", "ort", "ort_grund")
 
 
 def _lauf_json(lauf, *, mit_ausgabe: bool = False) -> dict:
@@ -1259,17 +1260,31 @@ def _lauf_json(lauf, *, mit_ausgabe: bool = False) -> dict:
         "befehl": lauf.befehl,
         "gemeldet_von": lauf.gemeldet_von,
     }
+    if lauf.laufkennung:
+        daten |= {
+            "laufkennung": lauf.laufkennung,
+            "rueckgabe": lauf.rueckgabe,
+            "grund": lauf.grund,
+            "uebersprungen": lauf.uebersprungen,
+            "uebersprungen_zahl": lauf.uebersprungen_zahl,
+            "abgeholt": _zeit(lauf.abgeholt_am),
+        }
     return daten | ({"ausgabe": lauf.ausgabe} if mit_ausgabe else {})
 
 
 def _test_json(test) -> dict:
     """Die Angaben aus dem Dienst; ``zustand`` ist der für die Anzeige (ein Lauf, der zu lange
-    ohne Ergebnis blieb, gilt als fällig), dazu der letzte Lauf."""
+    ohne Ergebnis blieb, gilt als fällig), dazu der letzte Lauf. Bei einem Test für den Testserver
+    ist ``ausfuehrung`` der Aufruf dort und ``befehl_im_test``, was dabei läuft."""
     lauf = tests_liste.letzter_lauf(test)
-    return tests_liste.als_daten(test) | {
+    aufruf = tests_liste.aufruf(test)
+    daten = tests_liste.als_daten(test) | {
+        "ort": tests_liste.ort_jetzt(test),
+        "ausfuehrung": aufruf,
         "zustand": tests_liste.zustand_jetzt(test),
         "letzter_lauf": _lauf_json(lauf) if lauf else None,
     }
+    return daten | ({"befehl_im_test": test.ausfuehrung} if aufruf != test.ausfuehrung else {})
 
 
 def _test_angaben(daten: dict) -> dict:
@@ -1303,17 +1318,20 @@ def testliste_lesen(request: HttpRequest) -> JsonResponse:
     """Alle Tests des Projekts; mit ``?test=T-3`` dieser eine mit seinen letzten Läufen."""
     projekt = _akte_projekt(request)
     kennung = request.GET.get("test", "").strip()
+    warnung = testdienst.warnung(projekt)
+    testserver = {"testserver": warnung} if warnung else {}
     if not kennung:
         liste = tests_liste.liste(request.akteur, projekt)
-        return JsonResponse({"ok": True, "tests": [_test_json(t) for t in liste]})
+        return JsonResponse({"ok": True, "tests": [_test_json(t) for t in liste]} | testserver)
     test = tests_liste.holen(request.akteur, projekt, kennung)
-    laeufe = test.laeufe.order_by("-id")[:LAEUFE_IN_DER_ANTWORT]
+    laeufe = test.laeufe.all()[:LAEUFE_IN_DER_ANTWORT]
     return JsonResponse(
         {
             "ok": True,
             "test": _test_json(test)
             | {"laeufe": [_lauf_json(lauf, mit_ausgabe=True) for lauf in laeufe]},
         }
+        | testserver
     )
 
 
@@ -1362,11 +1380,14 @@ def testliste_aendern(request: HttpRequest, daten: dict) -> JsonResponse:
 @_mit_wiederholungsschutz
 @_behandeln
 def testlauf_beginnen(request: HttpRequest, daten: dict) -> JsonResponse:
-    """Ohne ``fred_sagte``, wie die Arbeit an einem Auftrag. Die Antwort nennt ``lauf``."""
+    """Ohne ``fred_sagte``, wie die Arbeit an einem Auftrag. Die Antwort nennt ``lauf``; bei einem
+    Lauf auf dem Testserver (``laufkennung``) dazu ``hinweis``, wie es weitergeht."""
     test = tests_liste.holen(request.akteur, _akte_projekt(request), daten.get("test"))
-    lauf = tests_liste.lauf_beginnen(request.akteur, test)
+    lauf = tests_liste.lauf_beginnen(request.akteur, test, laufkennung=daten.get("laufkennung"))
     test.refresh_from_db()
-    return JsonResponse({"ok": True, "lauf": lauf.pk, "test": _test_json(test)}, status=201)
+    antwort = {"ok": True, "lauf": lauf.pk, "test": _test_json(test)}
+    hinweis = tests_liste.hinweis_nach_beginn(lauf)
+    return JsonResponse(antwort | ({"hinweis": hinweis} if hinweis else {}), status=201)
 
 
 @csrf_exempt

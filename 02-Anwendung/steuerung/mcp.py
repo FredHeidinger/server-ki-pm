@@ -90,6 +90,16 @@ _TEST_ANGABEN = {
     "module": _LISTE,
     "arbeitsorte": _LISTE,
     "pfadmuster": _LISTE,
+    "ort": {
+        "type": "string",
+        "enum": ["server", "pc", "beides"],
+        "description": "Wo ein automatischer Test läuft: server (Testserver, der Normalfall), pc "
+        "nur mit ort_grund, beides",
+    },
+    "ort_grund": {
+        "type": "string",
+        "description": "Pflicht bei ort=pc: warum er nur dort läuft (Windows, Hardware)",
+    },
 }
 _HANDBUCH = {
     "type": "string",
@@ -1034,10 +1044,13 @@ WERKZEUGE = [
     (
         "kipm_tests",
         "Testliste des Projekts: je Test Nummer, name, beschreibung, „gehört zu“ (module, "
-        "arbeitsorte, pfadmuster; alle drei leer = ganzes Projekt), ausfuehrung, art, zustand "
+        "arbeitsorte, pfadmuster; alle drei leer = ganzes Projekt), ausfuehrung, art, ort "
+        "(server: ausfuehrung startet ihn auf dem Testserver, nie stattdessen am PC; pc; beides; "
+        "fehlt), zustand "
         "(neu, faellig, laeuft, bestanden, fehlgeschlagen, nicht_mehr_gebraucht), faellig_seit "
         "und faellig_grund, revision und letzter_lauf. faellig ohne faellig_seit heißt: Der "
-        "letzte Lauf blieb ohne Ergebnis, ein neuer darf beginnen. Mit test nur dieser eine, "
+        "letzte Lauf blieb ohne Ergebnis, ein neuer darf beginnen. testserver steht nur da, wenn "
+        "von dort gerade keine Ergebnisse kommen: Fred sagen. Mit test nur dieser eine, "
         "dazu seine letzten Läufe mit Ausgabe. Passt der stand im letzter_lauf eines bestandenen "
         "Tests nicht mehr zum Ordner, weil Code ohne Auftrag geändert wurde: kipm_test_aenderung",
         {"test": _TEST},
@@ -1056,7 +1069,8 @@ WERKZEUGE = [
         "kipm_test_aendern",
         "Test ändern: nur Angegebenes ändert sich, eine leere Liste bei module, arbeitsorte oder "
         "pfadmuster entfernt die Zuordnung; revision aus kipm_tests. Geänderte ausfuehrung oder "
-        "geändertes „gehört zu“ macht ihn fällig. Außer Betrieb setzen (gelöscht wird nie): "
+        "geändertes „gehört zu“ macht ihn fällig, ein anderer ort nur, wenn er dort noch nicht "
+        "lief. Außer Betrieb setzen (gelöscht wird nie): "
         "nicht_mehr_gebraucht=true mit grund, ohne weitere Angaben",
         {
             "test": _TEST,
@@ -1072,8 +1086,18 @@ WERKZEUGE = [
         "Beginn eines Testlaufs melden, bevor du den Test ausführst; er steht dann auf „läuft“. "
         "KI-PM führt selbst nichts aus. Die Antwort nennt lauf: Diese Nummer gehört in "
         "kipm_test_ergebnis. Läuft schon ein Lauf, wird abgelehnt; nach "
-        f"{dienst.STILL_STUNDEN} Stunden ohne Ergebnis darf ein neuer beginnen",
-        {"test": _TEST},
+        f"{dienst.STILL_STUNDEN} Stunden ohne Ergebnis darf ein neuer beginnen. Bei ort=server "
+        "zuerst die ausfuehrung starten und danach hier ihre laufkennung melden; das Ergebnis "
+        "holt KI-PM dann selbst ab. Ist der Testserver nicht erreichbar: nichts melden, Fred "
+        "Bescheid sagen, nicht am PC ausführen",
+        {
+            "test": _TEST,
+            "laufkennung": {
+                "type": "string",
+                "description": "Nur beim Testserver, dort Pflicht: die beim Start ausgegebene "
+                "Kennung",
+            },
+        },
         ["test"],
     ),
     (
@@ -1179,7 +1203,7 @@ _PFLEGEWERKZEUGE = {
         "api_test_aendern",
         ("test", "revision", *_TEST_ANGABEN, "nicht_mehr_gebraucht", "grund"),
     ),
-    "kipm_test_beginnen": ("api_test_beginnen", ("test",)),
+    "kipm_test_beginnen": ("api_test_beginnen", ("test", "laufkennung")),
     "kipm_test_ergebnis": (
         "api_test_ergebnis",
         ("test", "lauf", "ausgang", "befehl", "stand", "ausgabe"),

@@ -123,6 +123,12 @@ MIB = 1024 * 1024
 KIPM_ABLAGE_DIR = Path(os.environ.get("KIPM_ABLAGE_DIR", DATEN_DIR / "ablage"))
 # Schreibt kipm-kopieren als root (03-Server/skripte/kopieren.py); der Dienst liest nur, darum nicht im Datenordner.
 KIPM_KOPIE_STAND = Path("/var/lib/kipm-kopie/kopie-stand.json")
+# Ausgang des letzten Abrufs beim Testserver; schreibt kipm-testergebnisse (KIPM-70)
+KIPM_TESTDIENST_STAND = Path("/var/lib/kipm-testdienst/stand.json")
+# So startet ein Chat am PC einen Test auf dem Testserver; steht bei jedem Server-Test (tests_liste.aufruf).
+KIPM_TESTDIENST_AUFRUF = os.environ.get(
+    "KIPM_TESTDIENST_AUFRUF", "python C:/AIProgramming/Server-KI-PM/05-Testdienst/pc/testdienst.py"
+)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * MIB
 KIPM_GITHUB_API = os.environ.get("KIPM_GITHUB_API", "https://api.github.com")
 # Sekunden je GitHub-Anfrage; die Seiten warten darauf, deshalb knapp.

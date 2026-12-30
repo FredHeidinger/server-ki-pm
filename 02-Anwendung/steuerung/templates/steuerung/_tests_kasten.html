@@ -1,23 +1,28 @@
 {% comment %}Kasten „Tests“ im Überblick (KIPM-55). Was hier steht, in welcher Reihenfolge und wann die Knöpfe erscheinen, regelt allein tests_liste.fuer_ueberblick; die Vorlage stellt nur dar. Sie hat drei Teile und bindet sich für die zwei kleinen selbst ein: mit „lauf“ der Satz zu einem Lauf (immer mit Nummer), mit „einzel“ die Einzelheiten eines Tests, sonst der Kasten.{% endcomment %}
-{% if lauf %}{% if lauf.beendet %}Lauf {{ lauf.lauf }}: {{ lauf.ausgang_wort }} am {{ lauf.beendet|date:"d.m.Y H:i" }}, {% if lauf.stand %}Stand {{ lauf.stand }}{% else %}{{ lauf.befehl }}{% endif %}{% elif lauf.ohne_ergebnis %}Lauf {{ lauf.lauf }} begonnen am {{ lauf.begonnen|date:"d.m.Y H:i" }}, ohne Ergebnis{% else %}Lauf {{ lauf.lauf }} läuft seit {{ lauf.begonnen|date:"d.m.Y H:i" }}{% endif %}{% elif einzel %}
+{% if lauf %}{% if lauf.beendet %}Lauf {{ lauf.lauf }}: {{ lauf.ausgang_wort }} am {{ lauf.beendet|date:"d.m.Y H:i" }}, {% if lauf.stand %}Stand {{ lauf.stand }}{% else %}{{ lauf.befehl }}{% endif %}{% if lauf.uebersprungen_text %}, {{ lauf.uebersprungen_text }}{% endif %}{% elif lauf.ohne_ergebnis %}Lauf {{ lauf.lauf }} begonnen am {{ lauf.begonnen|date:"d.m.Y H:i" }}, ohne Ergebnis{% else %}Lauf {{ lauf.lauf }} läuft seit {{ lauf.begonnen|date:"d.m.Y H:i" }}{% endif %}{% elif einzel %}
 <div class="testinhalt">
   {% if einzel.grund %}<p><strong>Warum nicht mehr gebraucht:</strong> {{ einzel.grund|linebreaksbr }}</p>{% endif %}
   {% if einzel.beschreibung %}<p>{{ einzel.beschreibung|linebreaksbr }}</p>{% endif %}
   <dl class="testangaben">
     <dt>Art</dt><dd>{{ einzel.art }}</dd>
     <dt>Gehört zu</dt><dd>{{ einzel.gehoert_zu|join:" · " }}</dd>
+    {% if einzel.ort %}<dt>Läuft auf</dt><dd>{{ einzel.ort }}</dd>{% endif %}
     <dt>Ausführung</dt><dd>{{ einzel.ausfuehrung|linebreaksbr }}</dd>
+    {% if einzel.serveraufruf %}<dt>Start durch die KI</dt><dd>{{ einzel.serveraufruf }}</dd>{% endif %}
     {% if einzel.aenderung %}<dt>{% if einzel.aenderung.erst_nach_lauf %}Neue Änderung{% else %}Fällig seit{% endif %}</dt><dd>{{ einzel.aenderung.seit|date:"d.m.Y H:i" }}{% if einzel.aenderung.grund %}: {{ einzel.aenderung.grund }}{% endif %}{% if einzel.aenderung.erst_nach_lauf %} (danach wieder fällig){% endif %}</dd>{% endif %}
   </dl>
   <h3>Letzte Läufe</h3>
   {% if einzel.laeufe %}
-  <ul class="laeufe">{% for l in einzel.laeufe %}<li>{% include "steuerung/_tests_kasten.html" with lauf=l einzel=None %}{% if l.beendet and l.stand %} · {{ l.befehl }}{% endif %} · gemeldet von {{ l.gemeldet_von }}</li>{% endfor %}</ul>
+  <ul class="laeufe">{% for l in einzel.laeufe %}<li>{% include "steuerung/_tests_kasten.html" with lauf=l einzel=None %}{% if l.beendet and l.stand %} · {{ l.befehl }}{% endif %}{% if l.abgeholt %} · Rückgabewert {{ l.rueckgabe|default_if_none:"keiner" }}{% if l.grund %} · {{ l.grund }}{% endif %} · vom Testdienst abgeholt am {{ l.abgeholt|date:"d.m.Y H:i" }}{% else %} · gemeldet von {{ l.gemeldet_von }}{% if l.laufkennung %} · Testserver, {{ l.laufkennung }}{% endif %}{% endif %}
+    {% if l.uebersprungen %}<details><summary>Übersprungene Tests</summary><ul>{% for u in l.uebersprungen %}<li>{{ u }}</li>{% endfor %}</ul></details>{% endif %}
+    {% if l.ausgabe %}<details><summary>Ende des Protokolls</summary><pre class="textansicht">{{ l.ausgabe }}</pre></details>{% endif %}</li>{% endfor %}</ul>
   {% if einzel.weitere_laeufe %}<p class="gedaempft klein">und {{ einzel.weitere_laeufe }} ältere{% if einzel.weitere_laeufe == 1 %}r Lauf{% else %} Läufe{% endif %}</p>{% endif %}
   {% else %}<p class="gedaempft klein">Noch nie gelaufen.</p>{% endif %}
 </div>
 {% else %}
 <section class="box" id="tests" aria-labelledby="h-tests">
   <h2 id="h-tests">Tests</h2>
+  {% if testserver %}<p class="box warn">{{ testserver }}</p>{% endif %}
   {% if tests.tests %}
   <p class="testzaehlung gedaempft klein">{% for wort, zahl in tests.zaehlung %}{{ zahl }} {{ wort }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
   <ul class="testliste">{% for z in tests.tests %}
@@ -26,6 +31,7 @@
         <summary>
           <span class="testkopf"><span><span class="nr">{{ z.kennung }}</span> <strong>{{ z.name }}</strong></span><span class="status test-{{ z.zustand }}">{{ z.zustand_wort }}</span></span>
           <span class="testneben">Gehört zu: {{ z.gehoert_zu|join:" · " }}</span>
+          {% if z.ort %}<span class="testneben">Läuft auf: {{ z.ort }}</span>{% endif %}
           <span class="testneben">Letzter Lauf: {% if z.letzter_lauf %}{% include "steuerung/_tests_kasten.html" with lauf=z.letzter_lauf %}{% else %}noch nie gelaufen{% endif %}</span>
           {% if z.aenderung and not z.aenderung.erst_nach_lauf %}<span class="testneben">fällig seit {{ z.aenderung.seit|date:"d.m.Y H:i" }}{% if z.aenderung.grund %}: {{ z.aenderung.grund }}{% endif %}</span>{% endif %}
         </summary>

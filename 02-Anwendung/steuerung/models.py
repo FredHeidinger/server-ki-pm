@@ -2175,6 +2175,9 @@ class Test(models.Model):
         "fehlgeschlagen",
         "nicht_mehr_gebraucht",
     )
+    # Wo ein automatischer Test läuft (KIPM-70); leer heißt: noch nicht festgelegt.
+    SERVER, PC, BEIDES = "server", "pc", "beides"
+    ORTE = [(SERVER, "Testserver"), (PC, "PC"), (BEIDES, "Testserver oder PC")]
     ZUSTAENDE = [
         (NEU, "neu"),
         (FAELLIG, "fällig"),
@@ -2194,12 +2197,17 @@ class Test(models.Model):
     # Befehl, oder bei einem Test von Hand die Schritte.
     ausfuehrung = models.TextField("Ausführung")
     art = models.CharField("Art", max_length=12, choices=ARTEN, default=AUTOMATISCH)
+    ort = models.CharField("Läuft auf", max_length=8, choices=ORTE, blank=True, default="")
+    # Warum der Test nur am PC läuft (Pflicht bei „PC“).
+    ort_grund = models.CharField("Grund für den PC", max_length=300, blank=True, default="")
     zustand = models.CharField("Zustand", max_length=24, choices=ZUSTAENDE, default=NEU)
     # Warum der Test nicht mehr gebraucht wird.
     grund = models.TextField("Grund", blank=True)
     # Seit wann und wodurch der Test fällig ist (setzt Schritt 2, KIPM-51).
     faellig_seit = models.DateTimeField(null=True, blank=True)
     faellig_grund = models.CharField(max_length=200, blank=True)
+    # Die letzte Änderung, die den Test fällig macht, auch wenn er es schon war (KIPM-70).
+    geaendert_am = models.DateTimeField(null=True, blank=True)
     revision = models.PositiveIntegerField(default=1)
     angelegt_am = models.DateTimeField(auto_now_add=True)
 
@@ -2251,11 +2259,32 @@ class Testlauf(models.Model):
     bindung = models.ForeignKey(
         ChatBindung, null=True, blank=True, on_delete=models.PROTECT, related_name="testlaeufe"
     )
+    # Nur bei Läufen auf dem Testserver (KIPM-70): seine Kennung und was KI-PM dort abgeholt hat.
+    laufkennung = models.CharField("Laufkennung", max_length=120, blank=True, default="")
+    rueckgabe = models.IntegerField("Rückgabewert", null=True, blank=True)
+    uebersprungen = models.JSONField("Übersprungene Tests", default=list, blank=True)
+    # Anzahl der Tests, nicht der Einträge; leer heißt unbekannt.
+    uebersprungen_zahl = models.PositiveIntegerField(null=True, blank=True)
+    grund = models.CharField("Grund", max_length=300, blank=True, default="")
+    abgeholt_am = models.DateTimeField("Abgeholt", null=True, blank=True)
+    # Seit wann der Testdienst antwortet, diesen Lauf aber nicht kennt: Es kommt kein Ergebnis.
+    dienst_fehlt_seit = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-begonnen_am", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["laufkennung"],
+                condition=~models.Q(laufkennung=""),
+                name="testlauf_laufkennung",
+            ),
+        ]
         verbose_name = "Testlauf"
         verbose_name_plural = "Testläufe"
 
     def __str__(self) -> str:
         return f"{self.test.kennung} {self.get_ausgang_display()} ({self.gemeldet_von})"
+
+    @property
+    def ort(self) -> str:
+        return Test.SERVER if self.laufkennung else Test.PC

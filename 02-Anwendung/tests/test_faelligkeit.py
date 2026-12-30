@@ -104,22 +104,26 @@ def test_laufender_auftrag_behaelt_bearbeiter(akteur, freigegeben, bindung):
 def test_fred_setzt_und_entfernt_auf_der_auftragsseite(owner_client, freigegeben):
     seite = reverse("auftrag_detail", kwargs={"auftrag_id": freigegeben.pk})
     vorher = _stand(freigegeben)
+    termin = _tag(30)  # Ein abgelaufener Termin steht anders auf der Seite
+    wort = termin.strftime("%d.%m.%Y")
     html = owner_client.get(seite).content.decode()
     assert "kein Termin" in html
 
-    owner_client.post(_aktion(freigegeben, "faellig"), {"faellig": "2026-12-24", "wahl": "setzen"})
+    owner_client.post(
+        _aktion(freigegeben, "faellig"), {"faellig": termin.isoformat(), "wahl": "setzen"}
+    )
     freigegeben.refresh_from_db()
-    assert freigegeben.faellig == datetime.date(2026, 12, 24)
+    assert freigegeben.faellig == termin
     assert _stand(freigegeben) == vorher
     html = owner_client.get(seite).content.decode()
-    assert "fällig am 24.12.2026" in html and "kein Termin" not in html
+    assert f"fällig am {wort}" in html and "kein Termin" not in html
     assert (
-        'value="2026-12-24"' in html
+        f'value="{termin.isoformat()}"' in html
     )  # Das Browserfeld zeigt das Datum, Speichern löscht es nicht
-    assert "Fällig am 24.12.2026 gesetzt" in html  # im Verlauf des Auftrags
+    assert f"Fällig am {wort} gesetzt" in html  # im Verlauf des Auftrags
 
     owner_client.post(
-        _aktion(freigegeben, "faellig"), {"faellig": "2026-12-24", "wahl": "entfernen"}
+        _aktion(freigegeben, "faellig"), {"faellig": termin.isoformat(), "wahl": "entfernen"}
     )
     freigegeben.refresh_from_db()
     assert freigegeben.faellig is None and _stand(freigegeben) == vorher
