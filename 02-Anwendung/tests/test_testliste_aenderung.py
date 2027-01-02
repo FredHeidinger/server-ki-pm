@@ -11,6 +11,7 @@ import pytest
 
 from steuerung import dienst, mcp, tests_liste
 from steuerung.models import Ereignis, Objektversion, Test
+from tests.conftest import am_pc
 from tests.test_mcp import _werkzeug
 
 pytestmark = pytest.mark.django_db
@@ -22,7 +23,9 @@ BEFEHL = "python -B -m unittest discover -s temperatur"
 
 def _gelaufen(akteur, projekt, *, stand=STAND_A, ausgang="bestanden", **gehoert_zu) -> Test:
     """Ein Test, dessen letzter Lauf auf ``stand`` endete."""
-    t = tests_liste.anlegen(akteur, projekt, name="Durchgang", ausfuehrung=BEFEHL, **gehoert_zu)
+    t = tests_liste.anlegen(
+        akteur, projekt, name="Durchgang", ausfuehrung=BEFEHL, **am_pc(gehoert_zu)
+    )
     lauf = tests_liste.lauf_beginnen(akteur, t)
     tests_liste.lauf_ergebnis(akteur, t, lauf=lauf, ausgang=ausgang, befehl=BEFEHL, stand=stand)
     t.refresh_from_db()

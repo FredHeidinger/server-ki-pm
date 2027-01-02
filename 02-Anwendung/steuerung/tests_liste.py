@@ -16,7 +16,7 @@ Läuft ein Test gerade, bleibt der Zustand „läuft“; nur ``faellig_seit`` un
 merken sich die neue Änderung. Daran hält sich der Testlauf: Beginnen leert beide Felder; steht
 beim Ergebnis wieder etwas darin, ist der Test danach fällig statt bestanden.
 
-Testläufe (KIPM-52): Wer einen Test ausführt, meldet den Beginn (``lauf_beginnen``, Zustand
+Testläufe (KIPM-52): Wer einen Test am PC ausführt, meldet den Beginn (``lauf_beginnen``, Zustand
 „läuft“) und das Ergebnis (``lauf_ergebnis``, „bestanden“ oder „fehlgeschlagen“); je Lauf ein
 ``Testlauf``. KI-PM führt nichts aus und prüft die Angaben nicht, verlangt aber den Lauf aus dem
 Beginn, Befehl, Stand (Commit) und Ausgang. Ein fehlgeschlagener Lauf ändert keinen Auftrag und
@@ -47,18 +47,24 @@ Tafel und „Wartet auf dich“ (KIPM-56): ``fuer_tafel`` wählt die Karten der 
 (fehlgeschlagene und fällige Tests von Hand). Beide lesen nur; ``akte.wartet_liste`` und der
 Sitzungsstart der Chats nennen weiter keine Tests (dafür gibt es ``fuer_sitzungsstart``).
 
-Ort und Testserver (KIPM-70): Je automatischem Test steht, wo er läuft (``Test.ort``): Testserver,
-PC oder beides; „PC“ nur mit Grund, leer heißt „Ort fehlt“ (``ort_jetzt``) und ändert sonst nichts.
-Bei einem Server-Test nennt KI-PM statt des PC-Befehls den Aufruf des Testdienstes (``aufruf``). Den
-Beginn meldet der Chat mit der ``laufkennung``, die der Testdienst beim Start ausgibt; ohne sie wird
-er abgelehnt, damit nichts still am PC läuft. Das Ergebnis meldet niemand: KI-PM holt es ab
-(``testdienst.py`` ruft ``serverlauf_melden`` und ``serverlaeufe_abgleichen``) und trägt auch einen
-Lauf ein, dessen Beginn nie gemeldet wurde. Der letzte Lauf ist der zuletzt begonnene
-(``letzter_lauf``); er bestimmt den Zustand, ein älterer steht nur im Verlauf. Nur „bestanden“ mit
-Rückgabewert 0 ist bestanden, und nur für Änderungen vor dem Start des Laufs (``geaendert_am``);
-sonst bleibt der Test fällig. Ein Serverlauf wird nicht durch Zeit fällig, sondern erst, wenn der
-Testdienst antwortet und ihn nicht kennt (``Testlauf.dienst_fehlt_seit``). KI-PM startet weiterhin
-nichts.
+Ort und Testserver (KIPM-70, KIPM-72): Ein automatischer Test läuft auf dem Testserver, auch ohne
+Angabe (``ort_jetzt``); „beides“ und „PC“ (nur mit Grund) stehen ausdrücklich da. Die KI startet ihn
+mit dem Aufruf, den KI-PM nennt (``aufruf``), und meldet nichts: KI-PM holt Beginn und Ergebnis beim
+Testserver ab (``testdienst.py`` ruft ``serverlauf_melden`` und ``serverlaeufe_abgleichen``). Einen
+Beginn mit ``laufkennung`` zu melden geht weiter; ohne sie wird er abgelehnt, damit nichts still am
+PC läuft. Auf dem Testserver läuft nur, was hier angelegt ist: Der Startbefehl liest diese Liste und
+lehnt alles andere ab. KI-PM legt selbst keine Tests an; ein Lauf ohne Testnummer (aus der Zeit
+davor) wird nicht eingetragen. ``ERKANNT`` als Ausführung meint alle Tests, die der Testserver in
+einem Ordner findet, darum immer mit genau einem Arbeitsort.
+Der letzte Lauf ist der zuletzt begonnene (``letzter_lauf``); er bestimmt den Zustand, ein älterer
+steht nur im Verlauf. Nur „bestanden“ mit Rückgabewert 0 ist bestanden, und nur für Änderungen vor
+dem Start des Laufs (``geaendert_am``); sonst bleibt der Test fällig. Ein Serverlauf wird nicht
+durch Zeit fällig, sondern erst, wenn der Testdienst antwortet und ihn nicht kennt
+(``Testlauf.dienst_fehlt_seit``). KI-PM startet weiterhin nichts.
+
+Anlegen ohne einzelnes Ja (KIPM-72): Hat das Projekt einen freigegebenen oder laufenden Auftrag,
+trägt er einen neuen Test für den Testserver (``auftrag_fuer_neuen_test``). Was Fred Arbeit macht
+(von Hand) oder am PC läuft, braucht weiter sein Ja, ebenso jede Änderung.
 
 Dieses Modul ist die einzige Stelle für die Regeln der Testliste.
 """
@@ -113,6 +119,9 @@ AUSGABE_LESEN = 4 * AUSGABE_LAENGE
 # Ändert ein Auftrag nur solche Dateien, wird durch ihn kein Test fällig.
 DOKUMENTE = (".md", ".txt")
 _GEHOERT_ZU = ("module", "arbeitsorte", "pfadmuster")
+# Ausführung für alle Tests, die der Testserver im Ordner findet; ebenso in pc/testdienst.py.
+ERKANNT = "automatisch erkannt"
+_UNGESICHERT = " mit Änderungen ohne Commit"
 _KENNUNG = re.compile(r"(?:T-)?([1-9][0-9]{0,8})", re.IGNORECASE)
 
 
@@ -178,7 +187,7 @@ def _ausfuehrung(wert) -> str:
         raise DienstFehler(
             "Die Ausführung fehlt: der Befehl, oder bei einem Test von Hand die Schritte."
         )
-    return text
+    return ERKANNT if " ".join(text.split()).casefold() == ERKANNT else text
 
 
 def _art(wert) -> str:
@@ -189,7 +198,7 @@ def _art(wert) -> str:
 
 def _ort(ort, grund, art: str) -> tuple[str, str]:
     """Ort und Grund zusammen, weil sie nur zusammen gelten: „PC“ verlangt einen Grund, jeder
-    andere Ort hat keinen. Leer bleibt erlaubt (noch nicht festgelegt)."""
+    andere Ort hat keinen. Leer bleibt erlaubt (``ort_jetzt``)."""
     grund = str(grund or "").strip()
     if ort not in ("", *dict(Test.ORTE)):
         raise DienstFehler(
@@ -212,22 +221,23 @@ def _ort(ort, grund, art: str) -> tuple[str, str]:
     return ort, grund
 
 
-ORT_FEHLT = "fehlt"
-
-
 def ort_jetzt(test: Test) -> str:
-    """Der Ort für Antworten und Anzeige: „fehlt“, wo er festzulegen ist; leer bei einem Test von
-    Hand ohne Ort, denn den führt Fred aus."""
-    return test.ort or ("" if test.art == Test.VON_HAND else ORT_FEHLT)
+    """Wo der Test läuft: ohne Angabe auf dem Testserver; leer bei einem Test von Hand, denn den
+    führt Fred aus."""
+    return test.ort or ("" if test.art == Test.VON_HAND else Test.SERVER)
+
+
+def _auf_dem_server(test: Test) -> bool:
+    return ort_jetzt(test) in (Test.SERVER, Test.BEIDES)
 
 
 def aufruf(test: Test) -> str:
-    """Was ein Chat ausführt: bei einem Server-Test der Start über den Testdienst, nie der
-    PC-Befehl; bei „beides“ stehen beide da."""
-    if test.ort not in (Test.SERVER, Test.BEIDES):
+    """Was ein Chat im Projektordner ausführt: bei einem Server-Test der Start über den Testdienst,
+    nie der PC-Befehl; bei „beides“ stehen beide da."""
+    if not _auf_dem_server(test):
         return test.ausfuehrung
-    start = f"{settings.KIPM_TESTDIENST_AUFRUF} start {test.projekt.kennung} {test.kennung}"
-    return start if test.ort == Test.SERVER else f"{start} (oder am PC: {test.ausfuehrung})"
+    start = f"{settings.KIPM_TESTDIENST_AUFRUF} testen {test.kennung}"
+    return start if test.ort != Test.BEIDES else f"{start} (oder am PC: {test.ausfuehrung})"
 
 
 def _als_liste(werte, was: str) -> list:
@@ -285,6 +295,15 @@ def _gehoert_zu(projekt: Projekt, modell, werte, schon=()) -> list:
                 "Freds Übernahme."
             )
     return objekte
+
+
+def _ein_ordner(ausfuehrung: str, orte) -> None:
+    """„Alle Tests“ meint die Tests eines Ordners. Stünde der Test für mehrere, überdeckte das
+    Ergebnis des einen das des anderen."""
+    if ausfuehrung == ERKANNT and len(orte) != 1:
+        raise DienstFehler(
+            f"„{ERKANNT}“ meint alle Tests eines Ordners: Nenne genau einen Arbeitsort."
+        )
 
 
 def _nicht_ausser_betrieb(test: Test) -> None:
@@ -412,6 +431,15 @@ def _in_betrieb(projekt: Projekt) -> list[Test]:
     )
 
 
+def hat_servertests(projekt: Projekt) -> bool:
+    return any(_auf_dem_server(t) for t in _in_betrieb(projekt))
+
+
+def _nur_dokumente(dateien: list[str]) -> bool:
+    """Keine lesbare Datei in der Meldung heißt nicht prüfbar, nicht „nur Dokumente“."""
+    return bool(dateien) and all(d.casefold().endswith(DOKUMENTE) for d in dateien)
+
+
 def _beruehrt(
     akteur: Akteur, auftrag: Auftrag, ergebnis: Ergebnis, tests: list[Test]
 ) -> tuple[list[Test], str]:
@@ -427,9 +455,8 @@ def _beruehrt(
         akteur.bindung is not None
         and WerkbankInstanz.objects.filter(bindung=akteur.bindung).exists()
     )
-    # Keine lesbare Datei in der Meldung heißt nicht prüfbar, nicht „nur Dokumente“.
     dateien = None if von_werkbank else (_geaenderte_dateien(ergebnis) or None)
-    if dateien is not None and all(d.casefold().endswith(DOKUMENTE) for d in dateien):
+    if _nur_dokumente(dateien or []):
         return [], ""
     module = _modul_mit_eltern(auftrag.modul)
     arbeitsort = auftrag.aktuelle_revision.arbeitsort_id
@@ -511,10 +538,14 @@ def _aenderung_angaben(dateien, stand) -> tuple[list[str], str]:
 
 
 def _auf_stand_gelaufen(test: Test, stand: str) -> bool:
-    """Der letzte Lauf hat ein Ergebnis und lief schon auf dem gemeldeten Stand."""
+    """Der letzte Lauf hat ein Ergebnis und lief schon auf dem gemeldeten Stand. Mit Änderungen
+    ohne Commit lief er auf etwas anderem."""
     lauf = letzter_lauf(test)
     return (
-        lauf is not None and lauf.ausgang != Testlauf.LAEUFT and _gleicher_stand(lauf.stand, stand)
+        lauf is not None
+        and lauf.ausgang != Testlauf.LAEUFT
+        and not lauf.ungesichert
+        and _gleicher_stand(lauf.stand, stand)
     )
 
 
@@ -551,7 +582,27 @@ def aenderung_melden(akteur: Akteur, projekt: Projekt, *, dateien, stand) -> lis
 # --- Ändern -----------------------------------------------------------------------------------
 
 
-def anlegen(
+def auftrag_fuer_neuen_test(projekt: Projekt, angaben: dict) -> Auftrag | None:
+    """Der Auftrag, mit dem eine KI diesen Test ohne Freds einzelnes Ja anlegen darf: freigegeben
+    oder in Arbeit, im selben Projekt. ``None``: Sie muss ihn fragen, auch bei einem Test von Hand
+    oder einem, der am PC laufen soll."""
+    nur_server = (angaben.get("ort") or "") in ("", Test.SERVER)
+    if (angaben.get("art") or Test.AUTOMATISCH) != Test.AUTOMATISCH or not nur_server:
+        return None
+    offen = Auftrag.objects.filter(
+        projekt=projekt, zustand__in=(Auftrag.IN_ARBEIT, Auftrag.FREIGEGEBEN)
+    )
+    return offen.order_by("-zustand", "-aktualisiert_am").first()  # IN_ARBEIT vor FREIGEGEBEN
+
+
+def anlegen(akteur: Akteur, projekt: Projekt, *, auftrag: Auftrag | None = None, **angaben) -> Test:
+    """Der Chat des Projekts nach Freds Ja oder mit einem ``auftrag`` (``auftrag_fuer_neuen_test``),
+    der dann im Verlauf steht; oder Fred von Hand. Die ``angaben`` nennt ``_anlegen``."""
+    _owner_oder_chat(akteur, projekt, "Tests anlegen")
+    return _anlegen(akteur, projekt, zusatz=f", zu {auftrag.nummer}" if auftrag else "", **angaben)
+
+
+def _anlegen(
     akteur: Akteur,
     projekt: Projekt,
     *,
@@ -564,15 +615,15 @@ def anlegen(
     pfadmuster=(),
     ort: str = "",
     ort_grund: str = "",
+    zusatz: str = "",
 ) -> Test:
-    """Der Chat des Projekts nach Freds Ja oder Fred von Hand; beide über diesen Dienst."""
-    _owner_oder_chat(akteur, projekt, "Tests anlegen")
     name, ausfuehrung, art = _name(name), _ausfuehrung(ausfuehrung), _art(art)
     muster = _pfadmuster(pfadmuster)
     ort, ort_grund = _ort(ort, ort_grund, art)
     with transaction.atomic():
         zu_modulen = _gehoert_zu(projekt, Modul, module)
         zu_orten = _gehoert_zu(projekt, Arbeitsort, arbeitsorte)
+        _ein_ordner(ausfuehrung, zu_orten)
         nummer = (Test.objects.filter(projekt=projekt).aggregate(m=Max("nummer"))["m"] or 0) + 1
         test = Test(
             projekt=projekt,
@@ -596,7 +647,7 @@ def anlegen(
             objekt_typ="Test",
             objekt_kennung=test.kennung,
             ereignis="Test angelegt",
-            anlass=test.name,
+            anlass=test.name + zusatz,
             revision="1",
             version=version,
         )
@@ -654,6 +705,7 @@ def aendern(
                 test.projekt, Arbeitsort, arbeitsorte, schon=list(test.arbeitsorte.all())
             )
         )
+        _ein_ordner(test.ausfuehrung, test.arbeitsorte.all() if zu_orten is None else zu_orten)
         nachher = dict(
             als_daten(test),
             **({} if zu_modulen is None else {"module": sorted(m.kennung for m in zu_modulen)}),
@@ -664,11 +716,13 @@ def aendern(
         gruende = [
             "Ausführung" if nachher["ausfuehrung"] != vorher["ausfuehrung"] else "",
             "„gehört zu“" if any(nachher[f] != vorher[f] for f in _GEHOERT_ZU) else "",
+            # Was Fred ansah, hat der Testserver nicht geprüft.
+            "Art" if nachher["art"] == Test.AUTOMATISCH != vorher["art"] else "",
             "Ort" if test.ort != vorher["ort"] and _lief_woanders(test) else "",
         ]
         if any(gruende):
             grund = " und ".join(g for g in gruende if g) + " geändert"
-            _faellig_merken(test, grund, geaendert=any(gruende[:2]))
+            _faellig_merken(test, grund, geaendert=any(gruende[:3]))
         test.revision += 1
         test.save()
         if zu_modulen is not None:
@@ -737,8 +791,8 @@ def letzter_lauf(test: Test) -> Testlauf | None:
 
 def _lief_woanders(test: Test) -> bool:
     """Der letzte Lauf war nicht dort, wo der Test jetzt läuft; bei „beides“ zählt jeder."""
-    lauf = letzter_lauf(test)
-    return lauf is not None and test.ort in (Test.SERVER, Test.PC) and lauf.ort != test.ort
+    lauf, ort = letzter_lauf(test), ort_jetzt(test)
+    return lauf is not None and ort in (Test.SERVER, Test.PC) and lauf.ort != ort
 
 
 def _ohne_ergebnis(lauf: Testlauf | None, jetzt=None) -> bool:
@@ -764,23 +818,23 @@ def _laufkennung(test: Test, wert) -> str:
     beides nicht zum Ort des Tests, nennt die Ablehnung den richtigen Aufruf."""
     kennung = str(wert or "").strip()
     if not kennung:
-        if test.ort == Test.SERVER:
+        if ort_jetzt(test) == Test.SERVER:
             raise DienstFehler(
-                f"{test.kennung} läuft auf dem Testserver. Zuerst dort starten: {aufruf(test)} – "
-                "danach den Beginn mit der ausgegebenen Laufkennung melden (laufkennung). Ist der "
-                "Testserver nicht erreichbar, sag es Fred; weiche nicht auf den PC aus."
+                f"{test.kennung} läuft auf dem Testserver. Im Projektordner starten: "
+                f"{aufruf(test)} – zu melden ist nichts, KI-PM holt das Ergebnis ab. Ist der "
+                "Testserver nicht erreichbar, sag es Fred; weiche nicht auf den PC aus. Geht der "
+                "Test nur am PC (Windows, angeschlossenes Gerät, Emulator), schlage Fred ort=pc "
+                "mit ort_grund vor (kipm_test_aendern)."
             )
         return ""
+    if test.art == Test.VON_HAND:
+        raise DienstFehler(
+            f"{test.kennung} ist ein Test von Hand; ihn führt Fred aus, nicht der Testserver."
+        )
     if test.ort == Test.PC:
         raise DienstFehler(
             f"{test.kennung} läuft nur am PC ({test.ort_grund}); eine Laufkennung gibt es dort "
             "nicht. Soll er auf den Testserver, zuerst mit kipm_test_aendern den Ort ändern."
-        )
-    if not test.ort:
-        raise DienstFehler(
-            f"Für {test.kennung} ist noch nicht festgelegt, wo er läuft. Zuerst nach Freds Ja mit "
-            "kipm_test_aendern den Ort „server“ oder „beides“ eintragen; dann mit derselben "
-            "Laufkennung noch einmal melden."
         )
     if not re.fullmatch(re.escape(test.projekt.kennung) + r"-[0-9]{8}-[0-9]{6}", kennung):
         raise DienstFehler(
@@ -996,13 +1050,14 @@ def _ergebnis_wirken(akteur: Akteur, test: Test, lauf: Testlauf) -> None:
     if _nach_dem_letzten_lauf(test, lauf):
         ereignis += ", wieder fällig"
     version = _version(akteur, test.projekt, "Test", test, als_daten(test))
+    stand = (lauf.stand or "ohne Angabe") + (_UNGESICHERT if lauf.ungesichert else "")
     _ereignis(
         akteur,
         projekt=test.projekt,
         objekt_typ="Test",
         objekt_kennung=test.kennung,
         ereignis=ereignis,
-        anlass=f"Stand {lauf.stand or 'ohne Angabe'}: {lauf.befehl}"[:200],
+        anlass=f"Stand {stand}: {lauf.befehl}"[:200],
         revision=str(test.revision),
         version=version,
     )
@@ -1106,16 +1161,23 @@ def _grund_des_ausgangs(meldung: dict) -> str:
     return grund[: Testlauf._meta.get_field("grund").max_length]
 
 
-def _nachtragen(akteur: Akteur, projekt: Projekt, nummer: int | None, meldung: dict):
-    """Ein Lauf, dessen Beginn niemand gemeldet hat. ``None``: Der Test läuft gerade noch am PC;
-    dann kommt der Lauf beim nächsten Abholen dazu. Bei einem Test außer Betrieb steht er nur im
-    Verlauf. Gehört er zu keinem Server-Test, oder sind es heute zu viele, sagt es ein
-    ``DienstFehler``."""
-    test = Test.objects.select_related("projekt").filter(projekt=projekt, nummer=nummer).first()
+def _gemeinter_test(projekt: Projekt, meldung: dict) -> Test | None:
+    """Welcher Test lief. ``None``: keiner von hier, oder der Lauf nennt keine Testnummer."""
+    nummer = _KENNUNG.fullmatch(meldung["test"])
+    tests = Test.objects.select_related("projekt").filter(projekt=projekt)
+    return tests.filter(nummer=int(nummer[1])).first() if nummer else None
+
+
+def _nachtragen(akteur: Akteur, projekt: Projekt, test: Test | None, meldung: dict):
+    """Ein Lauf, den noch niemand gemeldet hat. ``None``: Er gehört zu keinem Test, oder der Test
+    läuft gerade noch am PC; dann kommt der Lauf beim nächsten Abholen dazu. Bei einem Test außer
+    Betrieb steht er nur im Verlauf. Gehört er zu keinem Server-Test, oder sind es heute zu viele,
+    sagt es ein ``DienstFehler``."""
+    if not _KENNUNG.fullmatch(meldung["test"]):
+        return None
     if test is None:
         raise DienstFehler(f"Den Test {meldung['test']} gibt es in {projekt.kennung} nicht.")
-    ausser_betrieb = test.zustand == Test.NICHT_MEHR_GEBRAUCHT
-    if test.ort not in (Test.SERVER, Test.BEIDES) and not ausser_betrieb:
+    if not _auf_dem_server(test) and test.zustand != Test.NICHT_MEHR_GEBRAUCHT:
         raise DienstFehler(f"{test.kennung} ist nicht für den Testserver vorgesehen.")
     if test.laeufe.filter(laufkennung=_falsche_kennung(test, meldung["kennung"])).exists():
         raise DienstFehler("Der Testserver nennt dafür wechselnde Tests.")
@@ -1131,14 +1193,8 @@ def _nachtragen(akteur: Akteur, projekt: Projekt, nummer: int | None, meldung: d
     )
     if nachgetragen.count() >= NACHTRAGEN_JE_TAG:
         raise DienstFehler(f"Für {projekt.kennung} wurden heute schon zu viele Läufe nachgetragen.")
-    zusatz = "; Beginn nicht gemeldet"
     beginn = min(timezone.now(), meldung["beginn"])
-    return _lauf_anlegen(akteur, test, meldung["kennung"], zusatz, beginn=beginn)
-
-
-def _nummer(meldung: dict) -> int | None:
-    treffer = _KENNUNG.fullmatch(str(meldung["test"]))
-    return int(treffer.group(1)) if treffer else None
+    return _lauf_anlegen(akteur, test, meldung["kennung"], beginn=beginn)
 
 
 def falsch_gemeldeten_schliessen(projekt: Projekt, meldung: dict) -> None:
@@ -1151,13 +1207,15 @@ def falsch_gemeldeten_schliessen(projekt: Projekt, meldung: dict) -> None:
         lauf = (
             Testlauf.objects.select_related("test__projekt")
             .filter(test__projekt=projekt, laufkennung=meldung["kennung"], ausgang=Testlauf.LAEUFT)
-            .exclude(test__nummer=_nummer(meldung))
+            .exclude(test=_gemeinter_test(projekt, meldung))
             .first()
         )
         if lauf is None:
             return
         test = lauf.test
-        lauf.grund = f"Unter dieser Laufkennung lief {meldung['test']}, nicht {test.kennung}"
+        mit_nummer = _KENNUNG.fullmatch(meldung["test"])
+        lief = meldung["test"] if mit_nummer else "eine Prüfung ohne Testnummer"
+        lauf.grund = f"Unter dieser Laufkennung lief {lief}, nicht {test.kennung}"
         lauf.laufkennung = _falsche_kennung(test, lauf.laufkennung)
         lauf.ausgang, lauf.befehl, lauf.uebersprungen_zahl = (
             Testlauf.FEHLGESCHLAGEN,
@@ -1186,37 +1244,40 @@ def _aenderung_nach_start(test: Test, lauf: Testlauf) -> None:
 
 def serverlauf_melden(projekt: Projekt, meldung: dict) -> Testlauf | None:
     """Einen Lauf eintragen, wie ihn der Testdienst nennt: ``kennung, test, ausgang, rueckgabe,
-    stand, befehl, beginn, ende, grund, ausgabe, uebersprungen, uebersprungen_zahl``. Zurück kommt
-    der Lauf, wenn sich etwas geändert hat. Ein eingetragenes Ergebnis bleibt, wie es ist. Lässt
-    sich der Lauf keinem Server-Test zuordnen, sagt es ein ``DienstFehler``."""
+    stand, ungesichert, befehl, beginn, ende, grund, ausgabe, hinweise, uebersprungen,
+    uebersprungen_zahl``. Zurück kommt der Lauf, wenn sich etwas geändert hat. Ein eingetragenes
+    Ergebnis bleibt, wie es ist. Lässt sich der Lauf keinem Server-Test zuordnen, sagt es ein
+    ``DienstFehler``, außer er soll zu keinem gehören (``_nachtragen``)."""
     akteur = Akteur(benutzer=None, bindung=None, name=TESTDIENST, ist_owner=False)
-    nummer = _nummer(meldung)
     falsch_gemeldeten_schliessen(projekt, meldung)
     with transaction.atomic():
+        gemeint = _gemeinter_test(projekt, meldung)
         lauf = (
             Testlauf.objects.select_related("test__projekt")
-            .filter(test__projekt=projekt, test__nummer=nummer, laufkennung=meldung["kennung"])
+            .filter(test=gemeint, laufkennung=meldung["kennung"])
             .first()
         )
         if lauf is not None and lauf.ausgang != Testlauf.LAEUFT:
             return None
         neu = lauf is None
         if neu:
-            lauf = _nachtragen(akteur, projekt, nummer, meldung)
+            lauf = _nachtragen(akteur, projekt, gemeint, meldung)
         if lauf is None:
             return None
         test = lauf.test
         # Gemeldet wird erst nach dem Start; den wirklichen Beginn kennt der Testdienst. Nach der
         # Meldung kann er nicht liegen, auch wenn dessen Uhr vorgeht.
         lauf.begonnen_am = min(lauf.begonnen_am, meldung["beginn"])
+        lauf.stand = ohne_schluessel(str(meldung["stand"]))[:80]
+        lauf.ungesichert = meldung["ungesichert"]
         if meldung["ausgang"] == Testlauf.LAEUFT:
-            lauf.save(update_fields=["begonnen_am"])
+            lauf.save(update_fields=["begonnen_am", "stand", "ungesichert"])
             _nach_dem_letzten_lauf(test, lauf)
             return lauf if neu else None
         lauf.grund = _grund_des_ausgangs(meldung)
         lauf.ausgang = Testlauf.FEHLGESCHLAGEN if lauf.grund else Testlauf.BESTANDEN
         lauf.rueckgabe = meldung["rueckgabe"]
-        lauf.stand = ohne_schluessel(str(meldung["stand"]))[:80]
+        lauf.hinweise = [ohne_schluessel(h).strip() for h in meldung["hinweise"]]
         lauf.befehl = ohne_schluessel(str(meldung["befehl"]))
         lauf.ausgabe = ohne_schluessel(str(meldung["ausgabe"] or "")).strip()[-AUSGABE_LAENGE:]
         alle = [ohne_schluessel(str(u)).strip()[:300] for u in meldung["uebersprungen"]]
@@ -1253,54 +1314,56 @@ def serverlaeufe_abgleichen(projekt: Projekt, bekannt: set[str], gelesen_am=None
 
 ERINNERN_HOECHSTENS = 20
 OHNE_LISTE = (
-    "Dieses Projekt hat noch keine Testliste. Kläre mit Fred, welche Nahtstellen einen Test "
-    "brauchen (der Durchgang von der Bedienung bis zum Ergebnis, die Verbindung zweier Teile, "
-    "die Prüfung des ganzen Projekts), und trage sie nach seinem Ja mit kipm_test_anlegen ein."
+    "Dieses Projekt hat noch keine Testliste. Auf dem Testserver läuft nur, was hier angelegt ist. "
+    "Willst du testen: zuerst kipm_test_anlegen, mit dem Befehl als ausfuehrung oder mit "
+    f"„{ERKANNT}“ und genau einem Arbeitsort für alle Tests dieses Ordners. Dann im Projektordner, "
+    f"im Hintergrund, {settings.KIPM_TESTDIENST_AUFRUF} testen T-<Nummer> (samt Änderungen ohne "
+    "Commit). Nur kurze Prüfungen unter einer Minute laufen ohne Eintrag am PC."
 )
 _STEHT_AN = (
-    "Diese Tests stehen an. Fällige ausführen und melden (kipm_test_beginnen, die Ausführung "
-    "beim Test, dann kipm_test_ergebnis) oder Fred sagen, dass sie offen sind; Tests der "
+    "Diese Tests stehen an. Fällige ausführen oder Fred sagen, dass sie offen sind; Tests der "
     "Art hand führt Fred aus. Zu einem fehlgeschlagenen Test Fred ein Issue vorschlagen, wenn "
     "noch keines offen ist."
 )
 _FRAGE = (
     "Die Testliste des Projekts. Welche dieser Tests berührt der Auftrag? Fehlt ein Test für "
-    "eine neue Nahtstelle, ist einer überholt? Dann Fred die Änderung vorschlagen "
-    "(kipm_test_anlegen, kipm_test_aendern)."
+    "eine neue Nahtstelle, lege ihn an (kipm_test_anlegen); ist einer überholt, schlage Fred die "
+    "Änderung vor (kipm_test_aendern)."
 )
 _ZUM_AUFTRAG = (
     "Diese Tests gehören zu diesem Auftrag und werden mit seinem Ergebnis fällig; danach "
-    "ausführen und melden. Fehlt einer für das, was du änderst, schlage ihn Fred vor."
+    "ausführen. Fehlt einer für das, was du änderst, lege ihn an (kipm_test_anlegen)."
 )
 _KEIN_TEST = (
     "Kein Test der Testliste gehört zu diesem Auftrag. Fehlt einer für das, was du änderst, "
-    "schlage ihn Fred vor (kipm_test_anlegen)."
+    "lege ihn an (kipm_test_anlegen)."
 )
 _JETZT = (
-    "Zu diesem Ergebnis sind Tests fällig. Führe sie jetzt auf dem neuen Stand aus: "
-    "kipm_test_beginnen, die Ausführung, dann kipm_test_ergebnis mit lauf, befehl, stand und "
-    "ausgang. Tests der Art hand führt Fred aus: sag ihm, welche anstehen."
+    "Zu diesem Ergebnis sind Tests fällig. Führe sie jetzt auf dem neuen Stand aus. Tests der "
+    "Art hand führt Fred aus: sag ihm, welche anstehen."
 )
 _NACH_AENDERUNG = (
-    "Zu dieser Änderung sind Tests fällig. Führe sie jetzt auf dem gemeldeten Stand aus: "
-    "kipm_test_beginnen, die Ausführung, dann kipm_test_ergebnis mit lauf, befehl, stand und "
-    "ausgang. Tests der Art hand führt Fred aus: sag ihm, welche anstehen."
+    "Zu dieser Änderung sind Tests fällig. Führe sie jetzt auf dem gemeldeten Stand aus. Tests "
+    "der Art hand führt Fred aus: sag ihm, welche anstehen."
 )
 
 
-_AUF_DEM_SERVER = (
-    " Ort server: erst committen, dann startet die Ausführung diesen Commit dort; danach "
-    "kipm_test_beginnen mit laufkennung, das Ergebnis holt KI-PM ab. Testserver nicht "
-    "erreichbar: Fred sagen, nicht auf den PC ausweichen."
+_SERVER = (
+    " Ort server: die Ausführung im Projektordner im Hintergrund starten und weiterarbeiten; sie "
+    "endet mit dem Ergebnis, zu melden ist nichts. Testserver nicht erreichbar: Fred sagen, "
+    "nicht auf den PC ausweichen."
 )
-_ORT_FEHLT = " Ort fehlt: Fred server oder pc vorschlagen."
+_PC = (
+    " Ort pc: kipm_test_beginnen, die Ausführung, dann kipm_test_ergebnis mit lauf, befehl, stand "
+    "und ausgang."
+)
 
 
 def _mit_ort(hinweis: str, tests: list[Test]) -> str:
-    """Was zu den Orten der genannten Tests zu tun ist; nur, wenn es einen von ihnen betrifft."""
+    """Wie die genannten Tests auszuführen sind, je Ort nur, wenn er vorkommt."""
     orte = {ort_jetzt(t) for t in tests}
-    server = _AUF_DEM_SERVER if orte & {Test.SERVER, Test.BEIDES} else ""
-    return hinweis + server + (_ORT_FEHLT if ORT_FEHLT in orte else "")
+    server = _SERVER if orte & {Test.SERVER, Test.BEIDES} else ""
+    return hinweis + server + (_PC if Test.PC in orte else "")
 
 
 def _kurz(test: Test, *, mit_ausfuehrung: bool = False) -> dict:
@@ -1324,6 +1387,7 @@ def _kurz(test: Test, *, mit_ausfuehrung: bool = False) -> dict:
             "lauf": lauf.pk,
             "ausgang": lauf.ausgang,
             "stand": lauf.stand,
+            "ungesichert": lauf.ungesichert,
             "beendet": lauf.beendet_am.isoformat(timespec="minutes") if lauf.beendet_am else None,
         },
     }
@@ -1470,9 +1534,9 @@ def hinweis_nach_beginn(lauf: Testlauf) -> str | None:
     if not lauf.laufkennung or lauf.ausgang != Testlauf.LAEUFT:
         return None
     return (
-        "Der Test läuft auf dem Testserver, auch wenn der PC aus ist. Das Ergebnis holt KI-PM "
-        "selbst ab; melde keines. Arbeite weiter und sieh später mit kipm_tests nach. Ist er dann "
-        "fehlgeschlagen, schlage Fred ein Issue vor."
+        "Der Test läuft auf dem Testserver, auch wenn der PC aus ist. Beginn und Ergebnis holt "
+        "KI-PM selbst ab; zu melden ist nichts. Arbeite weiter und sieh später mit kipm_tests "
+        "nach. Ist er dann fehlgeschlagen, schlage Fred ein Issue vor."
     )
 
 
@@ -1530,11 +1594,12 @@ def _uebersprungen_text(lauf: Testlauf) -> str:
 def _lauf_zeile(lauf: Testlauf, jetzt) -> dict:
     """Ein Lauf in der Anzeige, immer mit seiner Nummer; ein voller Commit in Kurzform."""
     voller_commit = re.fullmatch(r"[0-9a-f]{40}", lauf.stand)
+    stand = lauf.stand[:10] if voller_commit else lauf.stand
     return {
         "lauf": lauf.pk,
         "ausgang": lauf.ausgang,
         "ausgang_wort": lauf.get_ausgang_display(),
-        "stand": lauf.stand[:10] if voller_commit else lauf.stand,
+        "stand": stand + (_UNGESICHERT if lauf.ungesichert else ""),
         "befehl": lauf.befehl,
         "begonnen": lauf.begonnen_am,
         "beendet": lauf.beendet_am,
@@ -1543,6 +1608,7 @@ def _lauf_zeile(lauf: Testlauf, jetzt) -> dict:
         "laufkennung": lauf.laufkennung,
         "rueckgabe": lauf.rueckgabe,
         "grund": lauf.grund,
+        "hinweise": lauf.hinweise,
         "uebersprungen": lauf.uebersprungen,
         "uebersprungen_text": _uebersprungen_text(lauf),
         "abgeholt": lauf.abgeholt_am,
@@ -1554,9 +1620,7 @@ def _ort_text(test: Test) -> str:
     """Der Ort in Worten für den Kasten; leer bei einem Test von Hand."""
     if test.ort == Test.PC:
         return f"PC ({test.ort_grund})"
-    return test.get_ort_display() or (
-        "" if test.art == Test.VON_HAND else "noch nicht festgelegt (Ort fehlt)"
-    )
+    return dict(Test.ORTE).get(ort_jetzt(test), "")
 
 
 def _gehoert_zu_text(test: Test) -> list[str]:
@@ -1600,7 +1664,7 @@ def _aenderung(test: Test, zustand: str) -> dict | None:
 def _ueberblick_zeile(test: Test, zustand: str, gesperrt: str, jetzt) -> dict:
     """Eine Zeile des Kastens. ``melden`` steht nur bei einem fälligen Test von Hand: dann zeigt
     die Seite die zwei Knöpfe, mit ``gesperrt`` abgeschaltet und mit dem Grund; ``stand`` gibt sie
-    beim Melden zurück (``seitenstand``)."""
+    beim Melden zurück (``seitenstand``). ``abschalten`` steht bei jedem Test in Betrieb."""
     laeufe = [_lauf_zeile(x, jetzt) for x in test.laeufe.all()[:LAEUFE_IM_UEBERBLICK]]
     von_hand = test.art == Test.VON_HAND
     lauf = letzter_lauf(test)
@@ -1614,7 +1678,7 @@ def _ueberblick_zeile(test: Test, zustand: str, gesperrt: str, jetzt) -> dict:
         "name": test.name,
         "beschreibung": test.beschreibung,
         "ausfuehrung": test.ausfuehrung,
-        "serveraufruf": aufruf(test) if test.ort == Test.SERVER else "",
+        "serveraufruf": aufruf(test) if ort_jetzt(test) == Test.SERVER else "",
         "ort": _ort_text(test),
         "art": test.get_art_display(),
         "von_hand": von_hand,
@@ -1628,6 +1692,9 @@ def _ueberblick_zeile(test: Test, zustand: str, gesperrt: str, jetzt) -> dict:
         "weitere_laeufe": max(test.lauf_zahl - len(laeufe), 0),
         "melden": {"gesperrt": gesperrt, "stand": stand}
         if von_hand and zustand == Test.FAELLIG
+        else None,
+        "abschalten": {"gesperrt": gesperrt, "revision": test.revision}
+        if zustand != Test.NICHT_MEHR_GEBRAUCHT
         else None,
     }
 

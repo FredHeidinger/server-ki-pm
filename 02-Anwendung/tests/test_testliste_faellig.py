@@ -10,7 +10,7 @@ import pytest
 from steuerung import akte, dienst, tests_liste
 from steuerung.models import Auftrag, Ereignis, Modul, Objektversion, Test
 from tests import test_werkbank_abschluss as werkbank_tests
-from tests.conftest import arbeitspaket
+from tests.conftest import am_pc, arbeitspaket
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +23,7 @@ CODE = "src/auth/login.py@abc1234"
 def _test(akteur, projekt, name="Durchgang Rechnung", **gehoert_zu) -> Test:
     """Ein Test, der schon einmal bestanden hat: nur so zeigt sich, was ihn wieder fällig macht."""
     t = tests_liste.anlegen(
-        akteur, projekt, name=name, ausfuehrung="uv run pytest tests/durchgang", **gehoert_zu
+        akteur, projekt, name=name, ausfuehrung="uv run pytest tests/durchgang", **am_pc(gehoert_zu)
     )
     return _zustand(t, Test.BESTANDEN)
 

@@ -2,7 +2,7 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from steuerung import dienst
-from steuerung.models import Auftrag
+from steuerung.models import Auftrag, Test
 
 PASSWORT = "nur-fuer-tests-123456"
 
@@ -66,6 +66,14 @@ def bindung_b(akteur, projekt_b):
     b, schluessel = dienst.bindung_anlegen(akteur, projekt_b, name="Chat B")
     b.klartext = schluessel
     return b
+
+
+def am_pc(angaben: dict) -> dict:
+    """Angaben für einen Test, den ein Chat am PC ausführt und selbst meldet; ohne Ort liefe ein
+    automatischer Test auf dem Testserver."""
+    if angaben.get("art") == Test.VON_HAND or "ort" in angaben:
+        return angaben
+    return angaben | {"ort": "pc", "ort_grund": "braucht Windows"}
 
 
 def arbeitspaket(akteur, projekt, titel="Anmeldefehler verständlich melden", umfang="src/auth/**"):

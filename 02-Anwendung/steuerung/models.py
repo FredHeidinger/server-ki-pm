@@ -2175,7 +2175,7 @@ class Test(models.Model):
         "fehlgeschlagen",
         "nicht_mehr_gebraucht",
     )
-    # Wo ein automatischer Test läuft (KIPM-70); leer heißt: noch nicht festgelegt.
+    # Wo ein automatischer Test läuft (KIPM-70); leer heißt: Testserver.
     SERVER, PC, BEIDES = "server", "pc", "beides"
     ORTE = [(SERVER, "Testserver"), (PC, "PC"), (BEIDES, "Testserver oder PC")]
     ZUSTAENDE = [
@@ -2266,6 +2266,10 @@ class Testlauf(models.Model):
     # Anzahl der Tests, nicht der Einträge; leer heißt unbekannt.
     uebersprungen_zahl = models.PositiveIntegerField(null=True, blank=True)
     grund = models.CharField("Grund", max_length=300, blank=True, default="")
+    # Was am Ergebnis stehen muss: nicht Ausgeführtes und was in der Kopie ersetzt wurde (KIPM-72).
+    hinweise = models.JSONField("Hinweise", default=list, blank=True)
+    # Der Lauf prüfte ``stand`` samt Änderungen, die in keinem Commit standen.
+    ungesichert = models.BooleanField("Änderungen ohne Commit", default=False)
     abgeholt_am = models.DateTimeField("Abgeholt", null=True, blank=True)
     # Seit wann der Testdienst antwortet, diesen Lauf aber nicht kennt: Es kommt kein Ergebnis.
     dienst_fehlt_seit = models.DateTimeField(null=True, blank=True)

@@ -395,6 +395,30 @@ def _fred_oder_planungsrecht(view):
     return innen
 
 
+def _fred_oder_auftrag(view):
+    """Wie ``_fred_bestaetigt``; fehlen Freds Worte, trägt ein freigegebener Auftrag des Projekts
+    den neuen Test (KIPM-72, Regel in ``tests_liste.auftrag_fuer_neuen_test``)."""
+
+    @wraps(view)
+    def innen(request: HttpRequest, *args, **kwargs):
+        request.test_auftrag = None
+        try:
+            daten = _json(request)
+            worte = daten.get("fred_sagte")
+            if isinstance(worte, str) and worte.strip():
+                request.akteur = _fred_akteur(request.akteur, daten)
+            elif request.projekt is not None and not _schon_beantwortet(request, daten):
+                request.test_auftrag = tests_liste.auftrag_fuer_neuen_test(request.projekt, daten)
+                if request.test_auftrag is None:
+                    _fred_akteur(request.akteur, daten)
+        except dienst.DienstFehler as fehler:
+            return _fehler(400, str(fehler))
+        return view(request, *args, **kwargs)
+
+    innen.fred_noetig = True
+    return innen
+
+
 def _schon_beantwortet(request: HttpRequest, daten: dict) -> bool:
     kennung = str(daten.get("anfrage_kennung", "")).strip()
     return (
@@ -1264,7 +1288,9 @@ def _lauf_json(lauf, *, mit_ausgabe: bool = False) -> dict:
         daten |= {
             "laufkennung": lauf.laufkennung,
             "rueckgabe": lauf.rueckgabe,
+            "ungesichert": lauf.ungesichert,
             "grund": lauf.grund,
+            "hinweise": lauf.hinweise,
             "uebersprungen": lauf.uebersprungen,
             "uebersprungen_zahl": lauf.uebersprungen_zahl,
             "abgeholt": _zeit(lauf.abgeholt_am),
@@ -1338,12 +1364,14 @@ def testliste_lesen(request: HttpRequest) -> JsonResponse:
 @csrf_exempt
 @require_POST
 @bindung_erforderlich
-@_fred_bestaetigt
+@_fred_oder_auftrag
 @_mit_wiederholungsschutz
 @_behandeln
 def testliste_anlegen(request: HttpRequest, daten: dict) -> JsonResponse:
     angaben = {"name": "", "ausfuehrung": ""} | _test_angaben(daten)
-    test = tests_liste.anlegen(request.akteur, _akte_projekt(request), **angaben)
+    test = tests_liste.anlegen(
+        request.akteur, _akte_projekt(request), auftrag=request.test_auftrag, **angaben
+    )
     return JsonResponse({"ok": True, "test": _test_json(test)}, status=201)
 
 

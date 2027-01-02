@@ -80,6 +80,11 @@ urlpatterns = [
         name="test_von_hand",
     ),
     path(
+        "projekt/<slug:kennung>/tests/<int:nummer>/abschalten/",
+        views_akte.test_abschalten,
+        name="test_abschalten",
+    ),
+    path(
         "projekt/<slug:kennung>/meilensteine/neu/",
         views_akte.meilenstein_neu,
         name="meilenstein_neu",

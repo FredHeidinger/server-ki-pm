@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from steuerung import dienst, tests_liste
 from steuerung.models import Auftrag, Ereignis, Revision, Test, Testlauf
-from tests.conftest import arbeitspaket
+from tests.conftest import am_pc, arbeitspaket
 from tests.test_mcp import _werkzeug
 
 pytestmark = pytest.mark.django_db
@@ -40,7 +40,7 @@ def _auftraege(client, schluessel, **argumente) -> dict:
 
 def _test(akteur, projekt, name, zustand=Test.FAELLIG, **mehr) -> Test:
     mehr.setdefault("ausfuehrung", "uv run pytest tests/durchgang")
-    t = tests_liste.anlegen(akteur, projekt, name=name, **mehr)
+    t = tests_liste.anlegen(akteur, projekt, name=name, **am_pc(mehr))
     if zustand != Test.FAELLIG:
         Test.objects.filter(pk=t.pk).update(zustand=zustand, faellig_seit=None, faellig_grund="")
         t.refresh_from_db()
@@ -84,8 +84,8 @@ def test_auftragsliste_nennt_anstehende_tests_mit_ausfuehrung(
     assert rot_json["ausfuehrung"] == "uv run pytest tests/bank"
     assert faellig_json["zustand"] == "faellig" and faellig_json["module"] == ["kern"]
     assert faellig_json["ausfuehrung"] == "uv run pytest tests/durchgang"
-    # Die Aufforderung, sie auszuführen und zu melden, und zum Fehlschlag ein Issue vorzuschlagen.
-    for wort in ("ausführen und melden", "kipm_test_beginnen", "kipm_test_ergebnis", "Issue"):
+    # Die Aufforderung, sie auszuführen (am PC auch zu melden) und zum Fehlschlag ein Issue.
+    for wort in ("Fällige ausführen", "kipm_test_beginnen", "kipm_test_ergebnis", "Issue"):
         assert wort in daten["hinweis"], wort
     assert OHNE_LISTE not in daten["hinweis"]
     # Die Regel steht im Dienst der Testliste; die Schnittstelle reicht sie nur durch.

@@ -66,7 +66,8 @@ def test_auslieferung_nennt_die_regeln_fuer_jeden_chat():
         "Frag Fred, bevor du",
         "fred_sagte",
         "Erfinde sie nie",
-        "nur in KI-PM",
+        "Arbeit, Aufgaben und Issues führst du nur in KI-PM",
+        "Größeres schlägst du Fred für KI-PM vor",
         "keine parallelen Auftragsdateien",
         "Handbuch",
         "kipm_uebernehmen",
@@ -74,7 +75,7 @@ def test_auslieferung_nennt_die_regeln_fuer_jeden_chat():
         "grundlage_geaendert",
         "Kapitel",
         "Freds Anweisung",
-        "Widerspruch",
+        "Widersprüche",
     ):
         assert wort in text, wort
 

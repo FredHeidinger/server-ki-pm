@@ -1,8 +1,9 @@
-"""Ergebnisse vom Testserver (KIPM-70).
+"""Ergebnisse vom Testserver (KIPM-70, KIPM-72).
 
 KI-PM holt sie ab, der Testserver meldet sich nie: Das Serverskript ``kipm-testergebnisse`` fragt
 mit einem Schlüssel, der dort nur lesen darf, und reicht die Antwort an ``manage.py testdienst
-eintragen`` weiter. Gestartet, geändert oder gelöscht wird dort nichts.
+eintragen`` weiter. Gestartet, geändert oder gelöscht wird dort nichts; gestartet wird am PC
+(05-Testdienst/pc/testdienst.py). Gefragt wird für alle aktiven Projekte.
 
 Die Antwort sind fremde Daten. Hier wird nur ihre Form geprüft: Was nicht passt, wird übergangen
 und genannt, nie geraten. Texte werden gekürzt, bevor irgendetwas in ihnen sucht: Während des
@@ -17,29 +18,28 @@ import shlex
 
 from django.conf import settings
 from django.db import DatabaseError
-from django.db.models import Q
 from django.utils import timezone
 
 from . import tests_liste
 from .dienst import DienstFehler
-from .models import Projekt, Test, Testlauf
+from .models import Projekt, Testlauf
 
 FASSUNG = 1
 GRENZE = datetime.timedelta(minutes=15)
 # Weit über dem, was der Testdienst je nennt; mehr kommt nur von einem gestörten Testserver.
 LAEUFE_HOECHSTENS = 100
 BEFEHL_LAENGE = 4000
+HINWEISE_HOECHSTENS = 100
 _TEXTE = {"test": 40, "ausgang": 40, "stand": 200}
 # So viele nicht eingetragene Läufe nennt der Hinweis einzeln.
 _EINZELN = 3
 
 
 def projekte() -> list[str]:
-    """Für diese Projekte wird gefragt: aktiv und mit einem Test, der auf dem Server laufen darf,
-    oder mit einem Lauf, dessen Ergebnis noch kommt."""
-    soll = Q(ort__in=(Test.SERVER, Test.BEIDES)) & ~Q(zustand=Test.NICHT_MEHR_GEBRAUCHT)
-    tests = Test.objects.filter(soll | Q(laeufe__in=_offene_laeufe()), projekt__aktiv=True)
-    return sorted(set(tests.values_list("projekt__kennung", flat=True)))
+    """Für diese Projekte wird gefragt: jedes aktive. Ein Name, den der Testdienst nicht annimmt,
+    hielte sonst die ganze Frage auf."""
+    alle = Projekt.objects.filter(aktiv=True).values_list("kennung", flat=True)
+    return sorted(k for k in alle if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", k))
 
 
 def _offene_laeufe():
@@ -87,6 +87,9 @@ def _meldung(projekt: Projekt, eintrag) -> dict | None:
         return None
     kennung, befehl = eintrag.get("kennung"), eintrag.get("befehl")
     rueckgabe, uebersprungen = eintrag.get("rueckgabe"), eintrag.get("uebersprungen")
+    # Läufe aus der Zeit vor KIPM-72 nennen diese zwei nicht.
+    hinweise = eintrag.get("hinweise") or []
+    ungesichert = eintrag.get("ungesichert") or False
     beginn, ende = _zeit(eintrag.get("beginn")), _zeit(eintrag.get("ende"))
     passt = (
         _eigene_kennung(projekt, kennung)
@@ -96,6 +99,8 @@ def _meldung(projekt: Projekt, eintrag) -> dict | None:
         and sum(len(teil) + 3 for teil in befehl) <= BEFEHL_LAENGE  # auch ein leerer Teil zählt
         and (rueckgabe is None or type(rueckgabe) is int and abs(rueckgabe) < 2**31)
         and isinstance(uebersprungen, list)
+        and isinstance(hinweise, list)
+        and isinstance(ungesichert, bool)
         and beginn is not None
         and (ende is not None or eintrag.get("ende") is None)
     )
@@ -104,6 +109,8 @@ def _meldung(projekt: Projekt, eintrag) -> dict | None:
     jetzt = timezone.now()  # die Uhr des Testservers kann vorgehen
     return {feld: eintrag[feld][:laenge] for feld, laenge in _TEXTE.items()} | {
         "kennung": kennung,
+        "ungesichert": ungesichert,
+        "hinweise": [_text(h, anfang=500) for h in hinweise[:HINWEISE_HOECHSTENS]],
         "befehl": shlex.join(befehl),
         "rueckgabe": rueckgabe,
         "beginn": min(beginn, jetzt),
@@ -184,9 +191,9 @@ def _projekt_eintragen(projekt: Projekt, eintraege: list, gelesen_am) -> tuple[i
 
 
 def warnung(projekt: Projekt) -> str:
-    """Satz für Kasten und Testliste, wenn ein Serverlauf offen ist und keine Ergebnisse mehr
-    ankommen, oder wenn sich Läufe nicht eintragen ließen; sonst leer. Der Stand kommt von
-    ``kipm-testergebnisse``."""
+    """Satz für Kasten und Testliste, wenn das Projekt auf Ergebnisse wartet oder Tests auf dem
+    Testserver hat und keine mehr ankommen, oder wenn sich Läufe nicht eintragen ließen; sonst
+    leer. Der Stand kommt von ``kipm-testergebnisse``."""
     try:
         stand = json.loads(settings.KIPM_TESTDIENST_STAND.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -216,9 +223,11 @@ def _uebergangen(projekt: Projekt, stand: dict) -> str:
 
 
 def _nicht_abgeholt(projekt: Projekt, stand: dict) -> str:
-    if not _offene_laeufe().filter(test__projekt=projekt).exists():
-        return ""
     letzter = _zeit(stand.get("letzter_abruf"))
+    # Den Beginn meldet niemand: Ohne diese Warnung sähe man einen fehlenden Lauf nicht.
+    erwartet = letzter is not None and tests_liste.hat_servertests(projekt)
+    if not erwartet and not _offene_laeufe().filter(test__projekt=projekt).exists():
+        return ""
     if letzter and timezone.now() - letzter <= GRENZE:
         return ""
     seit = (

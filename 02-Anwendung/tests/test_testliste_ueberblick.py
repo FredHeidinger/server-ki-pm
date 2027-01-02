@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from steuerung import dienst, tests_liste
 from steuerung.models import Ereignis, Test, Testlauf
+from tests.conftest import am_pc
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +24,7 @@ ERGEBNIS = {"befehl": "uv run pytest tests/durchgang", "stand": "abc1234"}
 
 def _test(akteur, projekt, name="Durchgang Rechnung", zustand=Test.FAELLIG, **mehr) -> Test:
     mehr.setdefault("ausfuehrung", "uv run pytest tests/durchgang")
-    t = tests_liste.anlegen(akteur, projekt, name=name, **mehr)
+    t = tests_liste.anlegen(akteur, projekt, name=name, **am_pc(mehr))
     if zustand != Test.FAELLIG:
         Test.objects.filter(pk=t.pk).update(zustand=zustand, faellig_seit=None, faellig_grund="")
         t.refresh_from_db()
@@ -483,7 +484,7 @@ def test_von_hand_meldet_nur_der_owner(
 def test_kasten_ohne_tests_erklaert_sich(owner_client, projekt):
     kasten = _kasten(owner_client, projekt)
     assert ">Tests</h2>" in kasten
-    assert "Noch keine Tests." in kasten and "Nahtstellen" in kasten
+    assert "Noch keine Tests." in kasten and "legt die KI ihn hier zuerst an" in kasten
     assert "<details" not in kasten and "<form" not in kasten
 
 
@@ -598,9 +599,9 @@ def test_knoepfe_stehen_nur_beim_faelligen_test_von_hand(owner_client, akteur, p
     _test(akteur, projekt, name="Automatisch fällig")
     _test(akteur, projekt, name="Automatisch kaputt", zustand=Test.FEHLGESCHLAGEN)
     kasten = _kasten(owner_client, projekt)
-    assert kasten.count("<form") == 1 and f'action="{_melden_url(projekt, hand)}"' in kasten
-    form = kasten.split("<form")[1].split("</form>")[0]
-    assert 'method="post"' in form and "csrfmiddlewaretoken" in form
+    assert kasten.count("/von-hand/") == 1
+    form = kasten.split(f'action="{_melden_url(projekt, hand)}"')[1].split("</form>")[0]
+    assert "csrfmiddlewaretoken" in form
     stand = tests_liste.seitenstand(hand)
     assert f'<input type="hidden" name="stand" value="{stand}">' in form
     assert '<button type="submit" name="ausgang" value="bestanden"' in form
@@ -608,7 +609,7 @@ def test_knoepfe_stehen_nur_beim_faelligen_test_von_hand(owner_client, akteur, p
     assert ">bestanden</button>" in form and ">nicht bestanden</button>" in form
     assert "disabled" not in form
     # Die Knöpfe stehen in der Zeile, nicht im aufklappbaren Teil: ein Klick genügt.
-    assert "<form" not in kasten.split("<details")[1].split("</details>")[0]
+    assert all("/von-hand/" not in d.split("</details>")[0] for d in kasten.split("<details")[1:])
     assert "1. Rechnung öffnen" in kasten
 
 
@@ -626,7 +627,7 @@ def test_klick_auf_bestanden_meldet_den_lauf_mit_nummer(owner_client, akteur, pr
     html = antwort.content.decode()
     assert f"T-1: Lauf {lauf.pk} ist als bestanden gemeldet." in html
     kasten = html.split('id="tests"')[1].split("</section>")[0]
-    assert "<form" not in kasten
+    assert "/von-hand/" not in kasten
     assert f"Lauf {lauf.pk}: bestanden am {_tag(lauf.beendet_am)}, von Hand" in kasten
 
 
@@ -719,7 +720,7 @@ def test_nicht_mehr_gebraucht_steht_eingeklappt_darunter(owner_client, akteur, p
         f"Lauf {lauf.pk}",
     ):
         assert text in unten, text
-    assert "<form" not in kasten
+    assert "<form" not in unten
 
 
 def test_nur_nicht_mehr_gebrauchte_tests(owner_client, akteur, projekt):

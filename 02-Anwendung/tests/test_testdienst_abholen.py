@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from steuerung import dienst, testdienst, tests_liste
-from steuerung.models import Ereignis, Test, Testlauf
+from steuerung.models import Ereignis, Projekt, Test, Testlauf
 from tests.test_mcp import _werkzeug
 
 pytestmark = pytest.mark.django_db
@@ -61,15 +61,13 @@ def _eintragen(text, **mehr) -> dict:
     return testdienst.eintragen(text, **mehr)
 
 
-def test_nur_projekte_mit_server_tests_werden_abgefragt(akteur, projekt, projekt_b):
-    assert testdienst.projekte() == []
-    _test(akteur, projekt, ort="pc", ort_grund="Windows")
-    _test(akteur, projekt_b, ort="beides")
-    assert testdienst.projekte() == ["synth-b"]
-    t = _test(akteur, projekt)
+def test_jedes_aktive_projekt_wird_abgefragt(akteur, projekt, projekt_b):
+    """Auch ohne Testliste: Die legt erst der erste Lauf an (KIPM-72)."""
     assert testdienst.projekte() == ["synth-a", "synth-b"]
-    tests_liste.nicht_mehr_gebraucht(akteur, t, erwartete_revision=1, grund="weg")
-    assert testdienst.projekte() == ["synth-b"]
+    _test(akteur, projekt, ort="pc", ort_grund="Windows")
+    assert testdienst.projekte() == ["synth-a", "synth-b"]
+    Projekt.objects.filter(pk=projekt_b.pk).update(aktiv=False)
+    assert testdienst.projekte() == ["synth-a"]
 
 
 def test_ein_offener_lauf_wird_auch_nach_einem_ortswechsel_abgeholt(akteur, projekt):
@@ -77,17 +75,14 @@ def test_ein_offener_lauf_wird_auch_nach_einem_ortswechsel_abgeholt(akteur, proj
     kennung = "synth-a-20261229-010203"
     tests_liste.lauf_beginnen(akteur, t, laufkennung=kennung)
     tests_liste.aendern(akteur, t, erwartete_revision=1, ort="pc", ort_grund="Windows")
-    assert testdienst.projekte() == ["synth-a"]
     assert _eintragen(_antwort(synth_a=[_lauf(kennung)]))["eingetragen"] == 1
-    assert testdienst.projekte() == []
 
 
-def test_ein_verschwundener_lauf_haelt_die_abfrage_nicht_ewig_offen(akteur, projekt, settings):
+def test_ein_verschwundener_lauf_warnt_nicht_ewig(akteur, projekt, settings):
     t = _test(akteur, projekt)
     tests_liste.lauf_beginnen(akteur, t, laufkennung="synth-a-20261229-010203")
     tests_liste.aendern(akteur, t, erwartete_revision=1, ort="pc", ort_grund="Windows")
     _eintragen(_antwort(synth_a=[]), gelesen_am=timezone.now() + timedelta(seconds=1))
-    assert testdienst.projekte() == []
     assert testdienst.warnung(projekt) == ""
 
 

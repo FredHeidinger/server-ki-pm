@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from steuerung import dienst, tests_liste
 from steuerung.models import Auftrag, Test
-from tests.conftest import arbeitspaket
+from tests.conftest import am_pc, arbeitspaket
 
 STATIC = Path(__file__).resolve().parents[1] / "steuerung" / "static" / "steuerung"
 
@@ -267,7 +267,7 @@ def _test_gelaufen(akteur, projekt, bindung, name="Durchgang Rechnung") -> tuple
         name=name,
         beschreibung="Beweist den Weg von der Bestellung zur Rechnung.",
         ausfuehrung="uv run pytest tests/durchgang",
-        module=["kern"],
+        **am_pc({"module": ["kern"]}),
     )
     chat = dienst.Akteur.aus_bindung(bindung, projekt=projekt)
     lauf = tests_liste.lauf_beginnen(chat, t)
@@ -577,7 +577,9 @@ def test_neu_bietet_auftrag_issue_text_link(owner_client, projekt):
 
 
 def _test_fehlgeschlagen(akteur, projekt, bindung, name="Kaputter Durchgang") -> tuple:
-    t = tests_liste.anlegen(akteur, projekt, name=name, ausfuehrung="uv run pytest tests/kaputt")
+    t = tests_liste.anlegen(
+        akteur, projekt, name=name, ausfuehrung="uv run pytest tests/kaputt", **am_pc({})
+    )
     chat = dienst.Akteur.aus_bindung(bindung, projekt=projekt)
     lauf = tests_liste.lauf_beginnen(chat, t)
     tests_liste.lauf_ergebnis(

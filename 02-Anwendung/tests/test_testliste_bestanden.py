@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from steuerung import api, dienst, tests_liste
 from steuerung.models import Ereignis, Test, Testlauf
+from tests.conftest import am_pc
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +39,7 @@ def pc_zugang(akteur):
 
 def _test(akteur, projekt, name, **gehoert_zu) -> Test:
     return tests_liste.anlegen(
-        akteur, projekt, name=name, ausfuehrung="uv run pytest", **gehoert_zu
+        akteur, projekt, name=name, ausfuehrung="uv run pytest", **am_pc(gehoert_zu)
     )
 
 

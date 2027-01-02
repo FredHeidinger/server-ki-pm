@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from steuerung import akte, dienst, tests_liste
 from steuerung.models import Auftrag, Modul, Test, Testlauf
-from tests.conftest import arbeitspaket
+from tests.conftest import am_pc, arbeitspaket
 from tests.test_mcp import _werkzeug
 
 pytestmark = pytest.mark.django_db
@@ -55,7 +55,7 @@ def _gut(client, schluessel, werkzeug, **argumente) -> dict:
 def _test(akteur, projekt, name, zustand=Test.BESTANDEN, **mehr) -> Test:
     """Ein Test, der schon bestanden hat: nur so zeigt sich, was ein Ergebnis fällig macht."""
     mehr.setdefault("ausfuehrung", "uv run pytest tests/durchgang")
-    t = tests_liste.anlegen(akteur, projekt, name=name, **mehr)
+    t = tests_liste.anlegen(akteur, projekt, name=name, **am_pc(mehr))
     if zustand != Test.FAELLIG:
         Test.objects.filter(pk=t.pk).update(zustand=zustand, faellig_seit=None, faellig_grund="")
         t.refresh_from_db()
@@ -131,7 +131,7 @@ def test_anlegen_nennt_die_testliste_und_die_frage(client, akteur, projekt, bind
         "kennung": "T-1",
         "name": "Durchgang Kern",
         "art": "automatisch",
-        "ort": "fehlt",
+        "ort": "pc",
         "zustand": "bestanden",
         "module": ["kern"],
         "arbeitsorte": [],
@@ -185,6 +185,7 @@ def test_hinweis_zeigt_den_zustand_fuer_die_anzeige(client, akteur, projekt, bin
         "lauf": lauf.pk,
         "ausgang": "laeuft",
         "stand": "",
+        "ungesichert": False,
         "beendet": None,
     }
     t.refresh_from_db()

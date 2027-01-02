@@ -286,8 +286,9 @@ def test_jedes_werkzeug_ist_eingeordnet():
 
 def test_katalog_verlangt_das_feld_genau_bei_aendernden():
     # KIPM-40 (F2): Anlegen und Planen trägt alternativ ein gespeichertes Automatik-Recht; das Feld
-    # bleibt im Schema, ist dort aber nicht Pflicht (die Schnittstelle prüft beides).
-    fred_oder_recht = {"kipm_auftrag_anlegen", "kipm_planen"}
+    # bleibt im Schema, ist dort aber nicht Pflicht (die Schnittstelle prüft beides). KIPM-72:
+    # Einen neuen Test trägt alternativ ein freigegebener Auftrag.
+    fred_oder_recht = {"kipm_auftrag_anlegen", "kipm_planen", "kipm_test_anlegen"}
     for w in mcp.werkzeugliste():
         schema = w["inputSchema"]
         if w["name"] in AENDERND:

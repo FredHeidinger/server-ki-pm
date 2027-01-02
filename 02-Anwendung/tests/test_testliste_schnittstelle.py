@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from steuerung import dienst, mcp, stufenregeln, tests_liste
 from steuerung.models import AnfrageKennung, Ereignis, Test, Testlauf
+from tests.conftest import am_pc
 from tests.test_fred_bestaetigung import _abbild
 from tests.test_mcp import _werkzeug
 
@@ -57,7 +58,7 @@ def _fachlich() -> dict:
 
 def _vorhanden(akteur, projekt, **mehr) -> Test:
     return tests_liste.anlegen(
-        akteur, projekt, name="Durchgang Rechnung", ausfuehrung="uv run pytest", **mehr
+        akteur, projekt, name="Durchgang Rechnung", ausfuehrung="uv run pytest", **am_pc(mehr)
     )
 
 
@@ -67,11 +68,12 @@ def _vorhanden(akteur, projekt, **mehr) -> Test:
 def test_katalog_nennt_die_fuenf_werkzeuge():
     katalog = {w["name"]: w["inputSchema"] for w in mcp.werkzeugliste()}
     assert FUENF <= set(katalog)
-    for name in ("kipm_test_anlegen", "kipm_test_aendern"):
-        assert "fred_sagte" in katalog[name]["required"], name
+    assert "fred_sagte" in katalog["kipm_test_aendern"]["required"]
+    # Einen neuen Test trägt auch ein freigegebener Auftrag (KIPM-72, tests/test_testliste_selbst.py).
+    assert "fred_sagte" in katalog["kipm_test_anlegen"]["properties"]
     for name in ("kipm_tests", "kipm_test_beginnen", "kipm_test_ergebnis"):
         assert "fred_sagte" not in katalog[name]["properties"], name
-    assert set(katalog["kipm_test_anlegen"]["required"]) == {"name", "ausfuehrung", "fred_sagte"}
+    assert set(katalog["kipm_test_anlegen"]["required"]) == {"name", "ausfuehrung"}
     assert set(katalog["kipm_test_aendern"]["required"]) == {"test", "revision", "fred_sagte"}
     assert katalog["kipm_test_beginnen"]["required"] == ["test"]
     # Der Lauf ist Pflicht: Ohne ihn schlösse ein spätes Ergebnis den Lauf eines anderen ab.
@@ -100,6 +102,8 @@ def test_ablauf_ueber_mcp_mit_dem_projektschluessel(client, projekt, bindung):
         module=["kern"],
         arbeitsorte=["repo"],
         pfadmuster=["src/rechnung/**"],
+        ort="pc",
+        ort_grund="braucht Windows",
     )["test"]
     assert neu["kennung"] == "T-1" and neu["zustand"] == "faellig" and neu["revision"] == 1
     assert neu["module"] == ["kern"] and neu["arbeitsorte"] == ["repo"]
@@ -318,7 +322,8 @@ def test_lesen_schreibt_nichts(client, akteur, projekt, bindung):
 
 def test_wiederholung_mit_derselben_kennung_wirkt_nur_einmal(client, projekt, bindung):
     s = bindung.klartext
-    anlegen = {"name": "Durchgang", "ausfuehrung": "uv run pytest", "anfrage_kennung": "t-anlegen"}
+    anlegen = am_pc({"name": "Durchgang", "ausfuehrung": "uv run pytest"})
+    anlegen["anfrage_kennung"] = "t-anlegen"
 
     erste = _gut(client, s, "kipm_test_anlegen", **anlegen)
     zweite = _gut(client, s, "kipm_test_anlegen", **anlegen)
@@ -392,7 +397,8 @@ def test_projektschluessel_sieht_nur_tests_seines_projekts(
     assert _fachlich() == vorher
 
     # Ein eigener Test bekommt die eigene Nummer 1; der Lauf des fremden T-1 bleibt unerreichbar.
-    eigen = _gut(client, b, "kipm_test_anlegen", name="Eigener", ausfuehrung="make test")["test"]
+    angaben = am_pc({"name": "Eigener", "ausfuehrung": "make test"})
+    eigen = _gut(client, b, "kipm_test_anlegen", **angaben)["test"]
     assert eigen["kennung"] == "T-1" and Test.objects.get(projekt=projekt_b).name == "Eigener"
     assert [t["name"] for t in _gut(client, b, "kipm_tests", fred_sagte=None)["tests"]] == [
         "Eigener"

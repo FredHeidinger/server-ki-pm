@@ -134,6 +134,27 @@ def test_von_hand(request: HttpRequest, kennung: str, nummer: int) -> HttpRespon
 
 
 @login_required
+@require_POST
+def test_abschalten(request: HttpRequest, kennung: str, nummer: int) -> HttpResponse:
+    """Einen Test mit Grund außer Betrieb setzen; ``tests_liste.nicht_mehr_gebraucht`` prüft, ob
+    das geht und ob die Seite noch dem Stand entspricht."""
+    projekt = _projekt(kennung)
+    akteur = _akteur(request)
+    test = _gefunden(tests_liste.holen, akteur, projekt, nummer)
+    revision = request.POST.get("revision", "")
+    _ausfuehren(
+        request,
+        f"{test.kennung} ist abgeschaltet.",
+        tests_liste.nicht_mehr_gebraucht,
+        akteur,
+        test,
+        erwartete_revision=int(revision) if revision.isdecimal() else 0,
+        grund=request.POST.get("grund", ""),
+    )
+    return redirect(reverse("projekt_detail", kwargs={"kennung": kennung}) + "#tests")
+
+
+@login_required
 def profil(request: HttpRequest, kennung: str) -> HttpResponse:
     projekt = _projekt(kennung)
     anfang = {f: getattr(projekt, f) for f in ("beschreibung", *akte.PROFILFELDER)} | {

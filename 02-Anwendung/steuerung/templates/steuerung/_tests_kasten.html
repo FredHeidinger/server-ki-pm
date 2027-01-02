@@ -1,5 +1,5 @@
 {% comment %}Kasten „Tests“ im Überblick (KIPM-55). Was hier steht, in welcher Reihenfolge und wann die Knöpfe erscheinen, regelt allein tests_liste.fuer_ueberblick; die Vorlage stellt nur dar. Sie hat drei Teile und bindet sich für die zwei kleinen selbst ein: mit „lauf“ der Satz zu einem Lauf (immer mit Nummer), mit „einzel“ die Einzelheiten eines Tests, sonst der Kasten.{% endcomment %}
-{% if lauf %}{% if lauf.beendet %}Lauf {{ lauf.lauf }}: {{ lauf.ausgang_wort }} am {{ lauf.beendet|date:"d.m.Y H:i" }}, {% if lauf.stand %}Stand {{ lauf.stand }}{% else %}{{ lauf.befehl }}{% endif %}{% if lauf.uebersprungen_text %}, {{ lauf.uebersprungen_text }}{% endif %}{% elif lauf.ohne_ergebnis %}Lauf {{ lauf.lauf }} begonnen am {{ lauf.begonnen|date:"d.m.Y H:i" }}, ohne Ergebnis{% else %}Lauf {{ lauf.lauf }} läuft seit {{ lauf.begonnen|date:"d.m.Y H:i" }}{% endif %}{% elif einzel %}
+{% if lauf %}{% if lauf.beendet %}Lauf {{ lauf.lauf }}: {{ lauf.ausgang_wort }} am {{ lauf.beendet|date:"d.m.Y H:i" }}, {% if lauf.stand %}Stand {{ lauf.stand }}{% else %}{{ lauf.befehl }}{% endif %}{% if lauf.uebersprungen_text %}, {{ lauf.uebersprungen_text }}{% endif %}{% elif lauf.ohne_ergebnis %}Lauf {{ lauf.lauf }} begonnen am {{ lauf.begonnen|date:"d.m.Y H:i" }}, ohne Ergebnis{% else %}Lauf {{ lauf.lauf }} läuft seit {{ lauf.begonnen|date:"d.m.Y H:i" }}{% if lauf.stand %}, Stand {{ lauf.stand }}{% endif %}{% endif %}{% elif einzel %}
 <div class="testinhalt">
   {% if einzel.grund %}<p><strong>Warum nicht mehr gebraucht:</strong> {{ einzel.grund|linebreaksbr }}</p>{% endif %}
   {% if einzel.beschreibung %}<p>{{ einzel.beschreibung|linebreaksbr }}</p>{% endif %}
@@ -14,10 +14,19 @@
   <h3>Letzte Läufe</h3>
   {% if einzel.laeufe %}
   <ul class="laeufe">{% for l in einzel.laeufe %}<li>{% include "steuerung/_tests_kasten.html" with lauf=l einzel=None %}{% if l.beendet and l.stand %} · {{ l.befehl }}{% endif %}{% if l.abgeholt %} · Rückgabewert {{ l.rueckgabe|default_if_none:"keiner" }}{% if l.grund %} · {{ l.grund }}{% endif %} · vom Testdienst abgeholt am {{ l.abgeholt|date:"d.m.Y H:i" }}{% else %} · gemeldet von {{ l.gemeldet_von }}{% if l.laufkennung %} · Testserver, {{ l.laufkennung }}{% endif %}{% endif %}
+    {% if l.hinweise %}<details><summary>Hinweise zum Lauf</summary><ul>{% for h in l.hinweise %}<li>{{ h }}</li>{% endfor %}</ul></details>{% endif %}
     {% if l.uebersprungen %}<details><summary>Übersprungene Tests</summary><ul>{% for u in l.uebersprungen %}<li>{{ u }}</li>{% endfor %}</ul></details>{% endif %}
     {% if l.ausgabe %}<details><summary>Ende des Protokolls</summary><pre class="textansicht">{{ l.ausgabe }}</pre></details>{% endif %}</li>{% endfor %}</ul>
   {% if einzel.weitere_laeufe %}<p class="gedaempft klein">und {{ einzel.weitere_laeufe }} ältere{% if einzel.weitere_laeufe == 1 %}r Lauf{% else %} Läufe{% endif %}</p>{% endif %}
   {% else %}<p class="gedaempft klein">Noch nie gelaufen.</p>{% endif %}
+  {% if einzel.abschalten %}
+  <form method="post" action="{% url 'test_abschalten' kennung=projekt.kennung nummer=einzel.nummer %}" class="testabschalten">{% csrf_token %}<input type="hidden" name="revision" value="{{ einzel.abschalten.revision }}">
+    <label for="grund-{{ einzel.nummer }}">Warum wird der Test nicht mehr gebraucht? (Pflicht)</label>
+    <input type="text" id="grund-{{ einzel.nummer }}" name="grund" maxlength="300" required{% if einzel.abschalten.gesperrt %} disabled{% endif %}>
+    <button type="submit" class="knopf zweit klein"{% if einzel.abschalten.gesperrt %} disabled{% endif %}>Test abschalten</button>
+    {% if einzel.abschalten.gesperrt %}<p class="gedaempft klein">{{ einzel.abschalten.gesperrt }}</p>{% endif %}
+  </form>
+  {% endif %}
 </div>
 {% else %}
 <section class="box" id="tests" aria-labelledby="h-tests">
@@ -46,11 +55,11 @@
       {% endif %}
     </li>{% endfor %}
   </ul>
-  <p class="gedaempft klein">Automatische Tests führt die KI aus und meldet sie. Für dich gibt es nur bei einem fälligen Test von Hand etwas zu tun.</p>
+  <p class="gedaempft klein">Automatische Tests startet die KI; sie laufen auf dem Testserver, und ihr Ergebnis kommt von selbst. Für dich gibt es nur bei einem fälligen Test von Hand etwas zu tun.</p>
   {% elif tests.ausser_betrieb %}
   <p class="gedaempft">Kein Test in Betrieb.</p>
   {% else %}
-  <p class="gedaempft">Noch keine Tests. Der Chat schlägt Tests über Nahtstellen vor (Stellen, an denen getrennt geprüfte Teile zusammenarbeiten) und trägt sie nach deinem Ja ein.</p>
+  <p class="gedaempft">Noch keine Tests. Braucht die KI einen, legt die KI ihn hier zuerst an: in einem freigegebenen Auftrag von selbst, sonst nach deinem Ja. Erst dann läuft er auf dem Testserver.</p>
   {% endif %}
   {% if tests.ausser_betrieb %}
   <details class="tests-archiv"><summary>Nicht mehr gebraucht ({{ tests.ausser_betrieb|length }})</summary>

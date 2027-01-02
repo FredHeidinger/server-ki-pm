@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from steuerung import akte, dienst, tests_liste
 from steuerung.models import Auftrag, Ereignis, Test, Testlauf
-from tests.conftest import arbeitspaket
+from tests.conftest import am_pc, arbeitspaket
 
 pytestmark = pytest.mark.django_db
 
@@ -25,7 +25,7 @@ ERGEBNIS = {"befehl": "uv run pytest tests/durchgang", "stand": "abc1234"}
 
 def _test(akteur, projekt, name="Durchgang Rechnung", zustand=Test.FAELLIG, **mehr) -> Test:
     mehr.setdefault("ausfuehrung", "uv run pytest tests/durchgang")
-    t = tests_liste.anlegen(akteur, projekt, name=name, **mehr)
+    t = tests_liste.anlegen(akteur, projekt, name=name, **am_pc(mehr))
     if zustand != Test.FAELLIG:
         Test.objects.filter(pk=t.pk).update(zustand=zustand, faellig_seit=None, faellig_grund="")
         t.refresh_from_db()

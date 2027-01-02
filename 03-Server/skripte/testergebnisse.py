@@ -7,7 +7,7 @@
 
 Der Schlüssel darf beim Testserver nur lesen: sshd führt dort für ihn immer dasselbe Leseprogramm aus. Umgekehrt gibt es
 keinen Weg. Die Antwort sind fremde Daten; geprüft und eingetragen wird sie von manage.py testdienst unter dem Dienstkonto.
-Ohne Einrichtung tut das Skript nichts, ohne Tests für den Testserver fragt es nicht. Wie es zuletzt ausging, steht in
+Ohne Einrichtung tut das Skript nichts. Gefragt wird für jedes aktive Projekt. Wie es zuletzt ausging, steht in
 stand.json; daraus warnt die Testliste (steuerung/testdienst.py). Nur Standardbibliothek und ssh.
 """
 
@@ -36,7 +36,7 @@ APP = [
 SSH = ["/usr/bin/ssh"]
 SSH_KEYGEN = ["/usr/bin/ssh-keygen"]
 ZEIT = 60
-GRENZE = 5_000_000
+GRENZE = 20_000_000  # mehr, als der Testserver für hundert Läufe mit langen Hinweisen und Auszügen schreibt
 PROJEKT = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 RECHNER = re.compile(r"ssh-ed25519 [A-Za-z0-9+/=]{68}")
 

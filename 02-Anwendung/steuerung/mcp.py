@@ -93,12 +93,13 @@ _TEST_ANGABEN = {
     "ort": {
         "type": "string",
         "enum": ["server", "pc", "beides"],
-        "description": "Wo ein automatischer Test läuft: server (Testserver, der Normalfall), pc "
-        "nur mit ort_grund, beides",
+        "description": "Wo ein automatischer Test läuft: server (Testserver, auch ohne Angabe), "
+        "pc nur mit ort_grund, beides",
     },
     "ort_grund": {
         "type": "string",
-        "description": "Pflicht bei ort=pc: warum er nur dort läuft (Windows, Hardware)",
+        "description": "Pflicht bei ort=pc: warum er nur dort läuft (Windows, angeschlossenes "
+        "Gerät, Emulator)",
     },
 }
 _HANDBUCH = {
@@ -1043,10 +1044,11 @@ WERKZEUGE = [
     ),
     (
         "kipm_tests",
-        "Testliste des Projekts: je Test Nummer, name, beschreibung, „gehört zu“ (module, "
+        "Testliste des Projekts; auf dem Testserver läuft nur, was hier steht. Fehlt ein Test, "
+        "zuerst kipm_test_anlegen. Je Test Nummer, name, beschreibung, „gehört zu“ (module, "
         "arbeitsorte, pfadmuster; alle drei leer = ganzes Projekt), ausfuehrung, art, ort "
-        "(server: ausfuehrung startet ihn auf dem Testserver, nie stattdessen am PC; pc; beides; "
-        "fehlt), zustand "
+        "(server: ausfuehrung im Projektordner starten, sie schickt den Arbeitsstand auf den "
+        "Testserver und endet mit dem Ergebnis, nie stattdessen am PC; pc; beides), zustand "
         "(neu, faellig, laeuft, bestanden, fehlgeschlagen, nicht_mehr_gebraucht), faellig_seit "
         "und faellig_grund, revision und letzter_lauf. faellig ohne faellig_seit heißt: Der "
         "letzte Lauf blieb ohne Ergebnis, ein neuer darf beginnen. testserver steht nur da, wenn "
@@ -1058,10 +1060,15 @@ WERKZEUGE = [
     ),
     (
         "kipm_test_anlegen",
-        "Test in die Testliste des Projekts eintragen: name, ausfuehrung (der Befehl; bei "
-        "art=hand die Schritte für Fred) und „gehört zu“: module und arbeitsorte (Kennungen aus "
+        "Test in die Testliste des Projekts eintragen, zuerst, denn erst danach startet ihn der "
+        f"Testserver: name, ausfuehrung (der Befehl, oder „{tests_liste.ERKANNT}“ mit genau einem "
+        "Arbeitsort für alle Tests, die der Testserver in diesem Ordner findet; bei art=hand die "
+        "Schritte für Fred) und „gehört zu“: module und arbeitsorte (Kennungen aus "
         "kipm_projekt), pfadmuster (z. B. src/rechnung/**); alle drei leer heißt ganzes Projekt. "
-        "Der Test ist sofort fällig und wird es wieder, sobald ein passender Auftrag erledigt ist",
+        "Der Test ist sofort fällig und wird es wieder, sobald ein passender Auftrag erledigt "
+        "ist. Der Befehl läuft auf dem Testserver unter Linux, ab dem Projektordner. Ohne "
+        "fred_sagte geht das für solche Tests, solange das Projekt einen freigegebenen oder "
+        "laufenden Auftrag hat; art=hand, ort=pc und ort=beides brauchen immer Freds Ja",
         _TEST_ANGABEN,
         ["name", "ausfuehrung"],
     ),
@@ -1083,19 +1090,18 @@ WERKZEUGE = [
     ),
     (
         "kipm_test_beginnen",
-        "Beginn eines Testlaufs melden, bevor du den Test ausführst; er steht dann auf „läuft“. "
-        "KI-PM führt selbst nichts aus. Die Antwort nennt lauf: Diese Nummer gehört in "
+        "Nur für Tests am PC (ort=pc oder beides): den Beginn melden, bevor du den Test "
+        "ausführst; er steht dann auf „läuft“. Die Antwort nennt lauf: Diese Nummer gehört in "
         "kipm_test_ergebnis. Läuft schon ein Lauf, wird abgelehnt; nach "
         f"{dienst.STILL_STUNDEN} Stunden ohne Ergebnis darf ein neuer beginnen. Bei ort=server "
-        "zuerst die ausfuehrung starten und danach hier ihre laufkennung melden; das Ergebnis "
-        "holt KI-PM dann selbst ab. Ist der Testserver nicht erreichbar: nichts melden, Fred "
-        "Bescheid sagen, nicht am PC ausführen",
+        "ist nichts zu melden: nur die ausfuehrung starten, Beginn und Ergebnis holt KI-PM beim "
+        "Testserver ab. Ist er nicht erreichbar: Fred Bescheid sagen, nicht am PC ausführen",
         {
             "test": _TEST,
             "laufkennung": {
                 "type": "string",
-                "description": "Nur beim Testserver, dort Pflicht: die beim Start ausgegebene "
-                "Kennung",
+                "description": "Nur für einen Lauf auf dem Testserver, nicht nötig: die beim Start "
+                "ausgegebene Kennung",
             },
         },
         ["test"],
@@ -1361,8 +1367,9 @@ _STUFENREGEL = frozenset(
 )
 
 
-# KIPM-40: fred_sagte oder ein gespeichertes Automatik-Recht „Anlegen und planen“ (api.py prüft).
-_FRED_ODER_RECHT = frozenset({"kipm_auftrag_anlegen", "kipm_planen"})
+# fred_sagte oder etwas anderes, das die Änderung trägt (api.py prüft): ein gespeichertes
+# Automatik-Recht „Anlegen und planen“ (KIPM-40), bei Tests ein freigegebener Auftrag (KIPM-72).
+_FRED_ODER_RECHT = frozenset({"kipm_auftrag_anlegen", "kipm_planen", "kipm_test_anlegen"})
 
 
 def _werkzeug_eintrag(name: str, beschreibung: str, eigenschaften: dict, pflicht: list) -> dict:

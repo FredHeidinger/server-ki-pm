@@ -333,6 +333,10 @@ details.test > summary > * { grid-column: 2; min-width: 0; }
 .testmelden { margin: 8px 0 2px 18px; padding: 9px 12px; background: var(--hell); border-radius: 9px; }
 .testmelden p { margin: 0 0 8px; font-size: 14px; overflow-wrap: anywhere; }
 .testmelden p:last-child { margin: 8px 0 0; }
+.testabschalten { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--linie); display: flex; gap: 6px 8px; flex-wrap: wrap; align-items: center; }
+.testabschalten label { flex-basis: 100%; font-size: 13px; }
+.testabschalten input[type="text"] { flex: 1 1 200px; min-width: 0; }
+.testabschalten p { flex-basis: 100%; margin: 0; }
 .testknoepfe { display: flex; gap: 8px; flex-wrap: wrap; }
 .tests-archiv { margin-top: 10px; }
 .tests-archiv > summary { cursor: pointer; color: var(--blau); font-weight: 600; font-size: 14px; }

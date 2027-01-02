@@ -1,8 +1,8 @@
 """KIPM-70: Ort je Test (Testserver, PC oder beides) und Läufe auf dem Testserver.
 
-Je Test steht in KI-PM, wo er läuft; „PC“ nur mit Grund. Einen Server-Test meldet ein Chat nur mit
-der Laufkennung des Testdienstes, das Ergebnis holt KI-PM selbst ab (``serverlauf_melden``,
-aufgerufen von ``steuerung/testdienst.py``). Die Regeln stehen in ``steuerung/tests_liste.py``.
+Je Test steht in KI-PM, wo er läuft; ohne Angabe auf dem Testserver, „PC“ nur mit Grund. Einen
+Server-Test meldet ein Chat, wenn überhaupt, nur mit der Laufkennung des Testdienstes; das Ergebnis
+holt KI-PM selbst ab (``serverlauf_melden``, aufgerufen von ``steuerung/testdienst.py``). Die Regeln stehen in ``steuerung/tests_liste.py``.
 """
 
 import base64
@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from steuerung import dienst, tests_liste
 from steuerung.models import Ereignis, Objektversion, Test, Testlauf
+from tests.conftest import am_pc
 from tests.test_mcp import _werkzeug
 
 pytestmark = pytest.mark.django_db
@@ -39,9 +40,12 @@ def _meldung(projekt, test, kennung, **mehr) -> dict:
     return {
         "kennung": kennung,
         "test": test.kennung,
+        "arbeitsort": "",
         "ausgang": "bestanden",
         "rueckgabe": 0,
         "stand": STAND,
+        "ungesichert": False,
+        "hinweise": [],
         "befehl": "python tests/alles.py",
         "beginn": jetzt,
         "ende": jetzt + timedelta(minutes=5),
@@ -119,10 +123,15 @@ def test_test_von_hand_laeuft_nie_auf_dem_server(akteur, projekt):
     assert tests_liste.ort_jetzt(_test(akteur, projekt, art=Test.VON_HAND)) == ""
 
 
-def test_vorhandener_test_ohne_ort_bleibt_nutzbar_und_ist_erkennbar(akteur, projekt, bindung):
+def test_ohne_ort_laeuft_er_auf_dem_testserver_und_nie_still_am_pc(akteur, projekt, bindung):
     t = _test(akteur, projekt)
-    assert t.ort == "" and tests_liste.ort_jetzt(t) == "fehlt"
+    assert t.ort == "" and tests_liste.ort_jetzt(t) == "server"
     chat = dienst.Akteur.aus_bindung(bindung, projekt=projekt)
+    with pytest.raises(dienst.DienstFehler, match="Testserver.*ort=pc"):
+        tests_liste.lauf_beginnen(chat, t)
+    assert not Testlauf.objects.exists()
+    # Mit Grund am PC geht er wie bisher.
+    t = tests_liste.aendern(akteur, t, erwartete_revision=1, ort="pc", ort_grund="Board")
     lauf = tests_liste.lauf_beginnen(chat, t)
     tests_liste.lauf_ergebnis(chat, t, lauf=lauf, ausgang="bestanden", **PC_ERGEBNIS)
     t.refresh_from_db()
@@ -138,11 +147,11 @@ def test_ort_steht_in_version_und_verlauf(akteur, projekt):
 
 
 def test_ort_wechsel_macht_nur_faellig_wenn_der_letzte_lauf_woanders_war(akteur, projekt):
-    t = _test(akteur, projekt)
+    t = _test(akteur, projekt, ort="beides")
     lauf = tests_liste.lauf_beginnen(akteur, t)
     tests_liste.lauf_ergebnis(akteur, t, lauf=lauf, ausgang="bestanden", **PC_ERGEBNIS)
 
-    # Bisher am PC bestanden: „PC“ nachzutragen ändert daran nichts.
+    # Bisher am PC bestanden: „PC“ festzulegen ändert daran nichts.
     t = tests_liste.aendern(akteur, t, erwartete_revision=1, ort="pc", ort_grund="Windows")
     assert t.zustand == Test.BESTANDEN and t.revision == 2
     t = tests_liste.aendern(akteur, t, erwartete_revision=2, ort="beides")
@@ -162,13 +171,14 @@ def test_testliste_fuer_chats_nennt_ort_und_serveraufruf(client, akteur, projekt
     server, pc, ohne = _ok(client, bindung.klartext, "kipm_tests", fred_sagte=None)["tests"]
 
     assert server["ort"] == "server"
-    assert server["ausfuehrung"].endswith(f"start {projekt.kennung} T-1")
+    assert server["ausfuehrung"].endswith("testen T-1")
     assert "testdienst.py" in server["ausfuehrung"]
     assert "uv run pytest" not in server["ausfuehrung"]
     assert server["befehl_im_test"] == "uv run pytest tests/durchgang"
     assert pc["ort"] == "pc" and pc["ort_grund"] == "Windows"
     assert pc["ausfuehrung"] == "uv run pytest tests/durchgang" and "befehl_im_test" not in pc
-    assert ohne["ort"] == "fehlt" and ohne["ausfuehrung"] == "uv run pytest tests/durchgang"
+    assert ohne["ort"] == "server" and ohne["ausfuehrung"].endswith("testen T-3")
+    assert ohne["befehl_im_test"] == "uv run pytest tests/durchgang"
 
 
 def test_sitzungsstart_nennt_ort_und_serveraufruf(client, akteur, projekt, bindung):
@@ -179,12 +189,14 @@ def test_sitzungsstart_nennt_ort_und_serveraufruf(client, akteur, projekt, bindu
         reverse("api_sitzungsstart"), headers={"Authorization": f"Bearer {bindung.klartext}"}
     ).json()["tests"]
     server, beides, ohne = antwort["liste"]
-    assert (server["ort"], beides["ort"], ohne["ort"]) == ("server", "beides", "fehlt")
+    assert (server["ort"], beides["ort"], ohne["ort"]) == ("server", "beides", "server")
     assert "testdienst.py" in server["ausfuehrung"] and "uv run" not in server["ausfuehrung"]
     assert "testdienst.py" in beides["ausfuehrung"] and "uv run pytest" in beides["ausfuehrung"]
-    assert ohne["ausfuehrung"] == "uv run pytest tests/durchgang"
+    assert ohne["ausfuehrung"].endswith("testen T-3")
     hinweis = antwort["hinweis"]
-    assert "laufkennung" in hinweis and "nicht auf den PC" in hinweis and "Ort" in hinweis
+    # Die KI startet und arbeitet weiter; zu melden ist nichts (KIPM-72).
+    assert "im Hintergrund" in hinweis and "nicht auf den PC" in hinweis and "Ort" in hinweis
+    assert "laufkennung" not in hinweis and "kipm_test_ergebnis" not in hinweis
     # Der Start-Hook schneidet den Hinweis nach 600 Zeichen und die Ausführung nach 200 ab.
     assert len(hinweis) <= 600, len(hinweis)
     assert len(server["ausfuehrung"]) <= 200
@@ -193,19 +205,18 @@ def test_sitzungsstart_nennt_ort_und_serveraufruf(client, akteur, projekt, bindu
 def test_hinweis_bleibt_kurz_wenn_nur_pc_tests_anstehen(akteur, projekt):
     _test(akteur, projekt, ort="pc", ort_grund="Windows")
     hinweis = tests_liste.fuer_sitzungsstart(projekt)["hinweis"]
-    assert "laufkennung" not in hinweis and "fehlt" not in hinweis
+    assert "Testserver" not in hinweis and "kipm_test_beginnen" in hinweis
 
 
-def test_kasten_zeigt_ort_grund_und_was_fehlt(owner_client, akteur, projekt):
+def test_kasten_zeigt_ort_und_grund(owner_client, akteur, projekt):
     _test(akteur, projekt, name="Auf dem Server", ort="server")
     _test(akteur, projekt, name="Am PC", ort="pc", ort_grund="braucht Windows")
-    _test(akteur, projekt, name="Noch offen")
+    _test(akteur, projekt, name="Ohne Angabe")
     seite = owner_client.get(
         reverse("projekt_detail", kwargs={"kennung": projekt.kennung})
     ).content.decode()
-    assert "Läuft auf: Testserver" in seite
+    assert seite.count("Läuft auf: Testserver") == 2
     assert "Läuft auf: PC (braucht Windows)" in seite
-    assert "Läuft auf: noch nicht festgelegt (Ort fehlt)" in seite
     assert "testdienst.py" in seite
 
 
@@ -217,8 +228,9 @@ def test_server_test_ohne_laufkennung_wird_abgelehnt_und_nennt_den_aufruf(
 ):
     t = _test(akteur, projekt, ort="server")
     text = _nein(client, bindung.klartext, "kipm_test_beginnen", test="T-1", fred_sagte=None)
-    assert "laufkennung" in text and f"start {projekt.kennung} T-1" in text
-    assert "nicht auf den PC" in text
+    assert "testen T-1" in text and "nicht auf den PC" in text
+    # Der Weg für einen Test, den es nur am PC gibt.
+    assert "ort=pc" in text
     t.refresh_from_db()
     assert t.zustand == Test.FAELLIG and not Testlauf.objects.exists()
 
@@ -449,8 +461,8 @@ def test_zwei_vertauschte_laufkennungen_verlieren_kein_ergebnis(akteur, projekt)
 
 @pytest.mark.parametrize("geaendert", [None, 9000])
 def test_ort_nachtragen_ist_keine_aenderung_am_geprueften(akteur, projekt, geaendert):
-    """Der Lauf startet, KI-PM verlangt zuerst den Ort, danach wird er gemeldet: Er zählt."""
-    t = _test(akteur, projekt)
+    """Der Lauf startet, erst danach steht der Ort in KI-PM: Er zählt."""
+    t = _test(akteur, projekt, ort="beides")
     pc = tests_liste.lauf_beginnen(akteur, t)
     tests_liste.lauf_ergebnis(akteur, t, lauf=pc, ausgang="bestanden", **PC_ERGEBNIS)
     Testlauf.objects.filter(pk=pc.pk).update(begonnen_am=_vor(8000))
@@ -565,7 +577,7 @@ def test_aenderung_waehrend_eines_pc_laufs_ueberlebt_einen_aelteren_serverlauf(a
 
 def test_am_neuen_ort_nur_gescheitert_heisst_nicht_bestanden(akteur, projekt):
     """Der Serverlauf begann vor dem PC-Lauf, gemeldet wird er erst nach dem Wechsel des Orts."""
-    t = _test(akteur, projekt)
+    t = _test(akteur, projekt, ort="beides")
     pc = tests_liste.lauf_beginnen(akteur, t)
     tests_liste.lauf_ergebnis(akteur, t, lauf=pc, ausgang="bestanden", **PC_ERGEBNIS)
     Testlauf.objects.filter(pk=pc.pk).update(begonnen_am=_vor(20))
@@ -834,7 +846,7 @@ def test_riesiger_stand_einer_aenderung_kostet_keine_zeit(akteur, projekt):
 
 def test_ergebnis_mit_riesiger_ausgabe_kostet_keine_zeit(akteur, projekt):
     """Was ein Chat schickt, wird gesucht, während sonst niemand schreiben kann."""
-    t = _test(akteur, projekt)
+    t = _test(akteur, projekt, **am_pc({}))
     kopf = "-----BEGIN PRIVATE" + " KEY-----"
     for boese in (kopf * 60_000, f"{kopf}\n{' ' * 7900}!", f"{kopf}\n{'- ' * 3900}!"):
         lauf = tests_liste.lauf_beginnen(akteur, t)
@@ -963,8 +975,8 @@ def test_kasten_nennt_die_zahl_der_uebersprungenen(owner_client, akteur, projekt
 
 
 def test_aelterer_lauf_wird_nachgetragen_und_aendert_den_zustand_nicht(akteur, projekt):
-    ohne, pc = _test(akteur, projekt), _test(akteur, projekt, ort="pc", ort_grund="Windows")
-    for t in (ohne, pc):
+    hand, pc = _test(akteur, projekt, art=Test.VON_HAND), _test(akteur, projekt, **am_pc({}))
+    for t in (hand, pc):
         with pytest.raises(dienst.DienstFehler, match="nicht für den Testserver"):
             tests_liste.serverlauf_melden(projekt, _meldung(projekt, t, _kennung(projekt)))
     t = _test(akteur, projekt, ort="server")
@@ -1071,7 +1083,7 @@ def test_geheimnisse_aus_dem_protokoll_bleiben_draussen(akteur, projekt):
 
 
 def test_anzeige_kuerzt_einen_vollen_commit(akteur, projekt, bindung):
-    t = _test(akteur, projekt)
+    t = _test(akteur, projekt, **am_pc({}))
     lauf = tests_liste.lauf_beginnen(akteur, t)
     for stand, gezeigt in (
         ("a1b2c3d4" * 5, "a1b2c3d4a1"),

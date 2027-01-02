@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from steuerung import akte, api, dienst, tests_liste
 from steuerung.models import Auftrag, ChatBindung, Ereignis, OrdnerAnfrage, Test, Testlauf
-from tests.conftest import arbeitspaket
+from tests.conftest import am_pc, arbeitspaket
 from tests.test_klickwege import _blockiert, _projekt_url
 
 pytestmark = pytest.mark.django_db
@@ -59,7 +59,7 @@ TESTEINTRAG = {
     "letzter_lauf",
     "ausfuehrung",
 }
-LAUFFELDER = {"lauf", "ausgang", "stand", "beendet"}
+LAUFFELDER = {"lauf", "ausgang", "stand", "ungesichert", "beendet"}
 
 
 def _frei(akteur, projekt, titel, prioritaet="mittel"):
@@ -381,7 +381,9 @@ def test_kein_zugriff_mit_sitzung(owner_client, projekt):
 def _test(
     akteur, projekt, name, zustand=Test.FAELLIG, ausfuehrung="uv run pytest", **gehoert_zu
 ) -> Test:
-    t = tests_liste.anlegen(akteur, projekt, name=name, ausfuehrung=ausfuehrung, **gehoert_zu)
+    t = tests_liste.anlegen(
+        akteur, projekt, name=name, ausfuehrung=ausfuehrung, **am_pc(gehoert_zu)
+    )
     if zustand != Test.FAELLIG:
         Test.objects.filter(pk=t.pk).update(zustand=zustand, faellig_seit=None, faellig_grund="")
         t.refresh_from_db()
@@ -446,7 +448,7 @@ def test_tests_nennt_faellige_und_fehlgeschlagene(akteur, projekt, bindung):
         "kennung": "T-1",
         "name": "Durchgang Rechnung",
         "art": "automatisch",
-        "ort": "fehlt",
+        "ort": "pc",
         "zustand": "faellig",
         "module": ["kern"],
         "arbeitsorte": [],
